@@ -30,25 +30,25 @@ node "<skill directory>/scripts/tasks.mts" TASK-START redesign-dashboard --open
 
 ## Commands
 
-| Command | Behavior |
-| --- | --- |
-| `TASK-INIT [--install]` | Initialize the task registry, check tools, and display the Worktrunk install command. The flag authorizes installing Worktrunk through a package manager. |
-| `TASK-SETUP [--base <branch>]` | Detect common project stacks and initialize repository-local settings. |
-| `TASK-START <name> [--base <branch>] [--open]` | Reserve ports, create a worktree and branch, install dependencies, and start configured services. The primary worktree's branch is the default base. |
-| `TASK-RESUME <name> [--open]` | Continue an interrupted setup or reactivate an existing workspace. |
-| `TASK-LIST` | List tasks across all repositories in this registry. |
-| `TASK-STATUS [name]` | Show task resources and file overlap. In the source worktree, omitting the name lists the repository's tasks. |
-| `TASK-CHECK <name>` | Verify the actual worktree and checked-out branch before editing. |
-| `TASK-RUN <name> -- <program> [args...]` | Run a foreground command with the task environment from the verified worktree. |
-| `TASK-BROWSER <name> -- <chromium-executable> [args...]` | Open Chromium, Chrome, or Edge with the task's profile. |
-| `TASK-SYNC <name> [--fetch]` | Merge the current local base into the task. With `--fetch`, fetch and merge the base branch's configured upstream. Conflicts remain in the task worktree for resolution. |
-| `TASK-PAUSE <name>` | Stop services and keep the worktree, ports, and data. |
-| `TASK-FINISH <name> [--message <subject>] [--all]` | Validate the staged tree, commit it when needed, and stop services. Review and stage changes first or use `--all` after reviewing the entire worktree. |
-| `TASK-MERGE <name> [--dry-run]` | Rerun validation with the task's services, stop those services, and fast-forward a clean local base worktree to the finished revision. |
-| `TASK-CANCEL <name> [--dry-run] [--discard]` | From the source worktree, remove the task worktree and stop its services. The branch and persistent data are retained. The discard flag authorizes removing uncommitted changes. |
-| `TASK-CLEANUP [--dry-run]` | Release service and port reservations for missing worktrees when their repository is still accessible. |
-| `TASK-DOCTOR` | Report tool availability, verify registered worktrees, and detect conflicting port reservations. |
-| `TASK-UPDATE [--apply]` | Report the configured Worktrunk update command. The flag authorizes running it. |
+| Command                                                  | Behavior                                                                                                                                                                         |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TASK-INIT [--install]`                                  | Initialize the task registry, check tools, and display the Worktrunk install command. The flag authorizes installing Worktrunk through a package manager.                        |
+| `TASK-SETUP [--base <branch>]`                           | Detect common project stacks and initialize repository-local settings.                                                                                                           |
+| `TASK-START <name> [--base <branch>] [--open]`           | Reserve ports, create a worktree and branch, install dependencies, and start configured services. The primary worktree's branch is the default base.                             |
+| `TASK-RESUME <name> [--open]`                            | Continue an interrupted setup or reactivate an existing workspace.                                                                                                               |
+| `TASK-LIST`                                              | List tasks across all repositories in this registry.                                                                                                                             |
+| `TASK-STATUS [name]`                                     | Show task resources and file overlap. In the source worktree, omitting the name lists the repository's tasks.                                                                    |
+| `TASK-CHECK <name>`                                      | Verify the actual worktree and checked-out branch before editing.                                                                                                                |
+| `TASK-RUN <name> -- <program> [args...]`                 | Run a foreground command with the task environment from the verified worktree.                                                                                                   |
+| `TASK-BROWSER <name> -- <chromium-executable> [args...]` | Open Chromium, Chrome, or Edge with the task's profile.                                                                                                                          |
+| `TASK-SYNC <name> [--fetch]`                             | Merge the current local base into the task. With `--fetch`, fetch and merge the base branch's configured upstream. Conflicts remain in the task worktree for resolution.         |
+| `TASK-PAUSE <name>`                                      | Stop services and keep the worktree, ports, and data.                                                                                                                            |
+| `TASK-FINISH <name> [--message <subject>] [--all]`       | Validate the staged tree, commit it when needed, and stop services. Review and stage changes first or use `--all` after reviewing the entire worktree.                           |
+| `TASK-MERGE <name> [--dry-run]`                          | Rerun validation with the task's services, stop those services, and fast-forward a clean local base worktree to the finished revision.                                           |
+| `TASK-CANCEL <name> [--dry-run] [--discard]`             | From the source worktree, remove the task worktree and stop its services. The branch and persistent data are retained. The discard flag authorizes removing uncommitted changes. |
+| `TASK-CLEANUP [--dry-run]`                               | Release service and port reservations for missing worktrees when their repository is still accessible.                                                                           |
+| `TASK-DOCTOR`                                            | Report tool availability, verify registered worktrees, and detect conflicting port reservations.                                                                                 |
+| `TASK-UPDATE [--apply]`                                  | Report the configured Worktrunk update command. The flag authorizes running it.                                                                                                  |
 
 Add `--json` before any `--` separator for machine-readable results. Child process output goes to stderr in JSON mode. Use `--help` for the command list.
 
@@ -81,8 +81,12 @@ Place optional defaults in `config.json` in the registry directory. Override any
 
 ```text
 npm ci
+npm run format:check
+npm run lint
 npm run typecheck
 npm test
 ```
+
+Run `npm run format` to apply formatting.
 
 Tests use temporary repositories and a temporary registry. Set `PARALLEL_WORKSPACE_REQUIRE_WT=1` to require Worktrunk for the suite and `PARALLEL_WORKSPACE_TEST_COMPOSE=1` to run the Docker isolation test against a local engine.

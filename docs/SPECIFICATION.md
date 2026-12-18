@@ -70,7 +70,7 @@ npx skills add username/parallel-workspace -a codex -g
 
 This ecosystem also supports discovery through [skills.sh](https://skills.sh/?utm_source=chatgpt.com) and compatibility with other coding agents.&#x20;
 
-[image](https://www.google.com/s2/favicons?domain=https://github.com\&sz=32)
+[image](https://www.google.com/s2/favicons?domain=https://github.com&sz=32)
 
 GitHub
 
