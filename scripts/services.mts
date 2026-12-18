@@ -2,14 +2,16 @@ import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, openSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createConnection, createServer as tcpServer } from 'node:net'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { envFor, invocation, read, verify, windows, write } from './runtime.mts'
-import type { Command, Task } from './runtime.mts'
+import { envFor, invocation, portAvailable, read, verify, windows, write } from './runtime.mts'
+import type { Service, Task } from './runtime.mts'
 import type { ChildProcess } from 'node:child_process'
+import type { Socket } from 'node:net'
 
-type Settings = { task: Task; commands: Command[] }
+type Settings = { task: Task; commands: Service[] }
 const manifest = (task: Task) => join(task.dir, 'services.json')
 
 async function request(
@@ -45,7 +47,55 @@ async function request(
 
 export async function startServices(
   task: Task,
-  commands: Command[],
+  commands: Service[],
+  allocate: () => Promise<number>,
+  save: () => void,
+) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await startOnce(task, commands, allocate, save)
+      return
+    } catch (error) {
+      await stopServices(task)
+      const fixed = fixedPorts(task, commands)
+      if (attempt === 2 || !(await refreshPorts(task, fixed, allocate, save))) throw error
+    }
+  }
+}
+
+function fixedPorts(task: Task, commands: Service[]) {
+  const dynamic = new Set(
+    commands.flatMap(service =>
+      !Array.isArray(service) && service.mode === 'dynamic' ? [service.port] : [],
+    ),
+  )
+  return new Set(
+    [
+      ...Object.keys(task.ports),
+      ...commands.flatMap(service => (Array.isArray(service) ? [] : [service.port])),
+    ].filter(name => !dynamic.has(name)),
+  )
+}
+
+async function refreshPorts(
+  task: Task,
+  names: Set<string>,
+  allocate: () => Promise<number>,
+  save: () => void,
+) {
+  let changed = false
+  for (const name of names) {
+    if (task.ports[name] && (await portAvailable(task.ports[name]))) continue
+    task.ports[name] = await allocate()
+    changed = true
+    save()
+  }
+  return changed
+}
+
+async function startOnce(
+  task: Task,
+  commands: Service[],
   allocate: () => Promise<number>,
   save: () => void,
 ) {
@@ -55,13 +105,17 @@ export async function startServices(
     save()
   }
   let state = await request(task, 'GET')
+  if (state === 'failed') {
+    await stopServices(task)
+    state = undefined
+  }
   if (state === 'foreign') {
     task.supervisor = { port: await allocate(), token: randomUUID() }
     save()
     state = undefined
   }
-  if (state === 'ready') return
   if (!state) {
+    await refreshPorts(task, fixedPorts(task, commands), allocate, save)
     write(manifest(task), { task, commands })
     const log = openSync(join(task.dir, 'services.log'), 'a', 0o600)
     try {
@@ -77,12 +131,20 @@ export async function startServices(
       closeSync(log)
     }
   }
-  for (let attempt = 0; attempt < 50; attempt++) {
-    await delay(100)
-    const status = await request(task, 'GET')
+  const attempts = 100 + 80 * commands.filter(service => !Array.isArray(service)).length
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const status = state ?? (await request(task, 'GET'))
+    state = undefined
     if (status === 'ready') return
+    if (status?.startsWith('ready ')) {
+      task.ports = JSON.parse(status.slice(6))
+      save()
+      return
+    }
+    if (status === 'failed') break
     if (status === 'foreign')
       throw Error(`Another process claimed port ${task.supervisor.port}. Retry TASK-RESUME.`)
+    await delay(100)
   }
   throw Error(`Task services failed to start. See ${join(task.dir, 'services.log')}`)
 }
@@ -106,6 +168,58 @@ export async function stopServices(task: Task) {
   throw Error('Task service supervisor is still running')
 }
 
+async function proxyPort(port: number) {
+  let target: number | undefined
+  const sockets = new Set<Socket>()
+  const server = tcpServer(client => {
+    if (!target) {
+      client.destroy()
+      return
+    }
+    const upstream = createConnection(target, '127.0.0.1')
+    sockets.add(client)
+    sockets.add(upstream)
+    client.on('close', () => {
+      sockets.delete(client)
+      upstream.destroy()
+    })
+    upstream.on('close', () => {
+      sockets.delete(upstream)
+      client.destroy()
+    })
+    client.on('error', () => upstream.destroy())
+    upstream.on('error', () => client.destroy())
+    client.pipe(upstream).pipe(client)
+  })
+  await new Promise<void>((success, failure) => {
+    server.once('error', failure)
+    server.listen({ port, host: '127.0.0.1', exclusive: true }, success)
+  })
+  return {
+    forward: (destination: number) => {
+      target = destination
+    },
+    close: () => {
+      for (const socket of sockets) socket.destroy()
+      server.close()
+    },
+  }
+}
+
+async function reportedPort(file: string, child: ChildProcess) {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    if (child.exitCode !== null || child.signalCode !== null) break
+    const port = read<number | null>(file, null)
+    if (port !== null) {
+      if (!Number.isInteger(port) || port < 1 || port > 65535)
+        throw Error('Invalid service port report')
+      return port
+    }
+    await delay(100)
+  }
+  throw Error('The task service did not report its listening port')
+}
+
 async function supervise(path: string) {
   const settings = read<Settings | null>(path, null)
   const supervisor = settings?.task.supervisor
@@ -114,11 +228,13 @@ async function supervise(path: string) {
   const { port, token } = supervisor
   verify(task)
   const children: ChildProcess[] = []
+  const resources: (() => void)[] = []
   let state = 'starting'
   let stop: Promise<void> | undefined
   const shutdown = () =>
     (stop ??= (async () => {
       state = 'stopping'
+      for (const release of resources.splice(0)) release()
       const active = children.filter(
         child => child.pid && child.exitCode === null && child.signalCode === null,
       )
@@ -194,13 +310,28 @@ async function supervise(path: string) {
   }, 3000)
   server.once('close', () => clearInterval(timer))
   try {
-    for (const [command, ...args] of commands) {
+    for (const service of commands) {
       if (stop) break
+      const [command, ...args] = Array.isArray(service) ? service : service.command
+      const env = envFor(task)
+      const managed = Array.isArray(service) ? undefined : service
+      const portFile = managed ? join(task.dir, `port-${randomUUID()}.json`) : undefined
+      const proxy =
+        managed?.mode === 'proxy' ? await proxyPort(task.ports[managed.port]) : undefined
+      if (stop) {
+        proxy?.close()
+        break
+      }
+      if (proxy) resources.push(proxy.close)
+      if (managed && portFile) {
+        env.PARALLEL_WORKSPACE_PORT_FILE = portFile
+        if (managed.mode !== 'fixed') env[managed.port] = '0'
+      }
       const [file, argv, options] = invocation(command, args, task.path)
       const child = spawn(file, argv, {
         ...options,
         cwd: task.path,
-        env: envFor(task),
+        env,
         windowsHide: true,
         detached: !windows,
         stdio: ['ignore', 1, 2],
@@ -213,15 +344,30 @@ async function supervise(path: string) {
       child.once('exit', (code, signal) => {
         if (stop) return
         console.error(`${command} exited with ${signal || code}`)
-        close()
+        if (state.startsWith('ready')) close()
       })
+      if (managed && portFile) {
+        try {
+          const actual = await reportedPort(portFile, child)
+          if (managed.mode === 'fixed' && actual !== task.ports[managed.port])
+            throw Error(`Service reported a different port for ${managed.port}`)
+          if (managed.mode === 'dynamic') task.ports[managed.port] = actual
+          proxy?.forward(actual)
+        } finally {
+          rmSync(portFile, { force: true })
+        }
+      }
     }
     await delay(200)
-    if (!stop) state = 'ready'
+    if (!stop) {
+      if (children.some(child => child.exitCode !== null || child.signalCode !== null))
+        throw Error('A service exited during startup')
+      state = `ready ${JSON.stringify(task.ports)}`
+    }
   } catch (error) {
     console.error(error)
     await shutdown()
-    server.close()
+    state = 'failed'
   }
 }
 

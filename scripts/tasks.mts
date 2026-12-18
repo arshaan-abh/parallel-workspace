@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { compose, composeFiles, prepareCompose } from './compose.mts'
 import { startServices, stopServices } from './services.mts'
+import { taskSession } from './session.mts'
 import {
   capture,
   composeProjectName,
@@ -36,8 +37,12 @@ import type { Command, Registry, Task } from './runtime.mts'
 const actions = {
   INIT: { flags: ['install'], usage: 'Initialize the registry and check tools' },
   SETUP: { flags: ['base'], usage: 'Detect the project stack and initialize local configuration' },
-  START: { flags: ['base', 'open'], name: true, usage: 'Create an isolated task worktree' },
-  RESUME: { flags: ['open'], name: true, usage: 'Restore an existing task' },
+  START: {
+    flags: ['base', 'open', 'session'],
+    name: true,
+    usage: 'Create an isolated task worktree',
+  },
+  RESUME: { flags: ['open', 'session'], name: true, usage: 'Restore an existing task' },
   LIST: { flags: [], usage: 'List tasks across projects' },
   STATUS: {
     flags: [],
@@ -72,6 +77,11 @@ const actions = {
     name: true,
     usage: 'Verify the current Git worktree and branch before editing',
   },
+  SESSION: {
+    flags: ['check', 'login'],
+    name: true,
+    usage: 'Start a Codex session with a verified sandbox',
+  },
   RUN: {
     flags: [],
     name: true,
@@ -79,7 +89,7 @@ const actions = {
     usage: 'Run a command in the verified task with its environment',
   },
   BROWSER: {
-    flags: [],
+    flags: ['wait'],
     name: true,
     command: true,
     usage: 'Launch a Chromium browser with a task-specific profile',
@@ -90,6 +100,10 @@ const options = {
   json: { type: 'boolean' },
   base: { type: 'string' },
   open: { type: 'boolean' },
+  session: { type: 'boolean' },
+  check: { type: 'boolean' },
+  login: { type: 'boolean' },
+  wait: { type: 'boolean' },
   fetch: { type: 'boolean' },
   message: { type: 'string' },
   all: { type: 'boolean' },
@@ -228,8 +242,9 @@ async function stop(task: Task, action: 'stop' | 'down' = 'stop') {
 async function start(task: Task, registry: Registry, save: () => void) {
   const cfg = config(task.project)
   const allocate = portAllocator(registry, cfg.portRange)
-  if (!task.compose && cfg.compose !== false) await prepareCompose(task, allocate, save)
+  if (!task.compose && cfg.compose !== false) prepareCompose(task, save)
   await compose(task, 'up')
+  if (task.compose) save()
   await startServices(task, cfg.services ?? [], allocate, save)
 }
 
@@ -307,6 +322,7 @@ function toolReport() {
     git: version('git', '--version'),
     worktrunk: worktrunkVersion,
     vscode: process.env.PARALLEL_WORKSPACE_CODE ?? editor,
+    codex: version(process.env.PARALLEL_WORKSPACE_CODEX || 'codex', '--version'),
     compose: version('docker', 'compose', 'version'),
     dockerEngine: version('docker', 'info', '--format', '{{.ServerVersion}}'),
   }
@@ -381,14 +397,21 @@ async function main() {
   )
     throw Error(`Invalid arguments for ${raw}`)
   if (name) requireName(name)
+  if (values.check && values.login) throw Error('Choose either --check or --login')
+  if (json && (values.session || (action === 'SESSION' && !values.check)))
+    throw Error('Interactive Codex sessions require terminal output')
 
-  if (action === 'RUN' || action === 'BROWSER') {
+  if (action === 'RUN' || action === 'BROWSER' || action === 'SESSION') {
     const task = await locked(async registry => {
       const task = select(registry, name)
-      verify(task, cwd)
+      verify(task, action === 'SESSION' ? task.path : cwd)
       if (task.state !== 'active') throw Error('Resume the task before running commands')
       return task
     })
+    if (action === 'SESSION') {
+      await taskSession(task, values.check ? 'check' : values.login ? 'login' : 'open')
+      return values.check ? { path: task.path, sandboxVerified: true } : undefined
+    }
     if (action === 'RUN') {
       await execute(command as Command, cwd, envFor(task), !json)
       return json ? { exitCode: 0 } : undefined
@@ -396,15 +419,13 @@ async function main() {
     if (command.slice(1).some(arg => /^--?(user-data-dir|profile-directory)(=|$)/i.test(arg))) {
       throw Error('The task supplies its own browser profile')
     }
-    await launch(
-      [
-        command[0],
-        `--user-data-dir=${envFor(task).PARALLEL_WORKSPACE_BROWSER_PROFILE}`,
-        ...command.slice(1),
-      ],
-      cwd,
-      envFor(task),
-    )
+    const browser: Command = [
+      command[0],
+      `--user-data-dir=${envFor(task).PARALLEL_WORKSPACE_BROWSER_PROFILE}`,
+      ...command.slice(1),
+    ]
+    if (values.wait) await execute(browser, cwd, envFor(task), !json)
+    else await launch(browser, cwd, envFor(task))
     return json ? { exitCode: 0 } : undefined
   }
 
@@ -492,7 +513,14 @@ async function main() {
         throw Error('The registry directory must be outside the project worktree')
       const allocate = portAllocator(registry, cfg.portRange)
       const ports: Task['ports'] = {}
-      for (const port of new Set(cfg.ports ?? ['PORT'])) ports[port] = await allocate()
+      const dynamic = new Set(
+        (cfg.services ?? []).flatMap(service =>
+          !Array.isArray(service) && service.mode === 'dynamic' ? [service.port] : [],
+        ),
+      )
+      for (const port of new Set(cfg.ports ?? ['PORT'])) {
+        if (!dynamic.has(port)) ports[port] = await allocate()
+      }
       const task: Task = {
         id,
         name,
@@ -683,14 +711,16 @@ async function main() {
   })
   if (action === 'START' || action === 'RESUME') {
     const task = result as Task
+    let editorError: string | undefined
     if (values.open) {
       try {
         await launchEditor(task)
       } catch (error) {
-        return { ...taskState(task), editorError: String(error) }
+        editorError = String(error)
       }
     }
-    return taskState(task)
+    if (values.session) await taskSession(task, 'open')
+    return { ...taskState(task), editorError }
   }
   return result
 }

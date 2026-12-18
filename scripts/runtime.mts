@@ -15,13 +15,15 @@ import { createServer } from 'node:net'
 import { createSocket } from 'node:dgram'
 
 export type Command = [string, ...string[]]
+export type Service =
+  Command | { command: Command; port: string; mode: 'fixed' | 'dynamic' | 'proxy' }
 export type Config = {
   base?: string
   portRange?: [number, number]
   ports?: string[]
   install?: Command | false
   check?: Command | false
-  services?: Command[]
+  services?: Service[]
   compose?: boolean
 }
 export type Task = {
@@ -256,6 +258,22 @@ export function config(project: string): Config {
     value.every(item => typeof item === 'string' && !item.includes('\0'))
   const validPort = (port: unknown) =>
     Number.isInteger(port) && Number(port) >= 1024 && Number(port) <= 65535
+  const isPortName = (name: unknown) =>
+    typeof name === 'string' && /^(?:[A-Z][A-Z0-9_]*PORT|PORT)$/.test(name)
+  const servicePorts = new Set<string>()
+  const isService = (value: Service) => {
+    if (Array.isArray(value)) return isCommand(value)
+    if (
+      !value ||
+      !isCommand(value.command) ||
+      !isPortName(value.port) ||
+      !['fixed', 'dynamic', 'proxy'].includes(value.mode) ||
+      servicePorts.has(value.port)
+    )
+      return false
+    servicePorts.add(value.port)
+    return true
+  }
   const range = result.portRange
   if (
     (range !== undefined &&
@@ -264,14 +282,11 @@ export function config(project: string): Config {
         !range.every(validPort) ||
         range[0] > range[1])) ||
     (result.ports !== undefined &&
-      (!Array.isArray(result.ports) ||
-        result.ports.some(
-          name => typeof name !== 'string' || !/^[A-Z][A-Z0-9_]*PORT$|^PORT$/.test(name),
-        ))) ||
+      (!Array.isArray(result.ports) || result.ports.some(name => !isPortName(name)))) ||
     (result.base !== undefined &&
       (typeof result.base !== 'string' || !result.base || result.base.startsWith('-'))) ||
     (result.services !== undefined &&
-      (!Array.isArray(result.services) || !result.services.every(isCommand))) ||
+      (!Array.isArray(result.services) || !result.services.every(isService))) ||
     (result.compose !== undefined && typeof result.compose !== 'boolean') ||
     (own(result, 'install') && result.install !== false && !isCommand(result.install)) ||
     (own(result, 'check') && result.check !== false && !isCommand(result.check))
@@ -313,34 +328,42 @@ export function composeProjectName(task: Task) {
 }
 
 export async function portAvailable(port: number) {
-  // Probe both protocols and address families, including ports published on all interfaces.
-  const checks = await Promise.all(
-    ['0.0.0.0', '::'].map(async host => {
-      const server = createServer()
-      const socket = createSocket({
-        type: host === '::' ? 'udp6' : 'udp4',
-        ipv6Only: host === '::',
-      })
-      const unsupported = (error: NodeJS.ErrnoException) =>
-        host === '::' &&
-        ['EAFNOSUPPORT', 'EADDRNOTAVAIL', 'EPROTONOSUPPORT'].includes(error.code ?? '')
-      const tcp = await new Promise<boolean>(done => {
-        server.once('error', error => done(unsupported(error)))
-        server.listen({ port, host, ipv6Only: host === '::', exclusive: true }, () =>
-          server.close(() => done(true)),
-        )
-      })
-      const udp = await new Promise<boolean>(done => {
-        socket.once('error', error => {
-          socket.close()
-          done(unsupported(error))
+  // Windows can permit a wildcard bind alongside a loopback-only listener.
+  // Probe wildcard and loopback in separate rounds so our own sockets don't collide.
+  const checkHosts = (hosts: string[]) =>
+    Promise.all(
+      hosts.map(async host => {
+        const ipv6Only = host.includes(':')
+        const server = createServer()
+        const socket = createSocket({
+          type: ipv6Only ? 'udp6' : 'udp4',
+          ipv6Only,
         })
-        socket.bind({ port, address: host, exclusive: true }, () => socket.close(() => done(true)))
-      })
-      return tcp && udp
-    }),
+        const unsupported = (error: NodeJS.ErrnoException) =>
+          ipv6Only &&
+          ['EAFNOSUPPORT', 'EADDRNOTAVAIL', 'EPROTONOSUPPORT'].includes(error.code ?? '')
+        const tcp = await new Promise<boolean>(done => {
+          server.once('error', error => done(unsupported(error)))
+          server.listen({ port, host, ipv6Only, exclusive: true }, () =>
+            server.close(() => done(true)),
+          )
+        })
+        const udp = await new Promise<boolean>(done => {
+          socket.once('error', error => {
+            socket.close()
+            done(unsupported(error))
+          })
+          socket.bind({ port, address: host, exclusive: true }, () =>
+            socket.close(() => done(true)),
+          )
+        })
+        return tcp && udp
+      }),
+    )
+  return (
+    (await checkHosts(['0.0.0.0', '::'])).every(Boolean) &&
+    (await checkHosts(['127.0.0.1', '::1'])).every(Boolean)
   )
-  return checks.every(Boolean)
 }
 
 export function portAllocator(registry: Registry, range: [number, number] = [41000, 49000]) {

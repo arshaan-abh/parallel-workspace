@@ -1,6 +1,15 @@
 import { existsSync, realpathSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { capture, composeProjectName, envFor, execute, inside, run, write } from './runtime.mts'
+import {
+  capture,
+  composeProjectName,
+  envFor,
+  execute,
+  inside,
+  read,
+  run,
+  write,
+} from './runtime.mts'
 import type { Task } from './runtime.mts'
 
 type Port = {
@@ -75,11 +84,7 @@ function isolate(model: Model, name: string) {
   }
 }
 
-export async function prepareCompose(
-  task: Task,
-  allocate: () => Promise<number>,
-  save: () => void,
-) {
+export function prepareCompose(task: Task, save: () => void) {
   const files = composeFiles(task.path)
   if (!files.length) return
   const env = envFor(task)
@@ -128,7 +133,6 @@ export async function prepareCompose(
   ]
   const model: Model = JSON.parse(run('docker', args, task.path, env))
   isolate(model, name)
-  const ports = { ...task.compose?.ports }
   for (const [label, service] of Object.entries(model.services)) {
     if (
       service.container_name ||
@@ -150,7 +154,6 @@ export async function prepareCompose(
         throw Error(`Compose service ${label} binds a path outside the task worktree`)
       }
     }
-    const occurrences = new Map<string, number>()
     for (const binding of service.ports ?? []) {
       if (
         !Number.isInteger(binding.target) ||
@@ -159,12 +162,7 @@ export async function prepareCompose(
       ) {
         throw Error(`Unsupported port mapping in Compose service ${label}`)
       }
-      const key = `${label}:${binding.target}/${binding.protocol ?? 'tcp'}`
-      const occurrence = (occurrences.get(key) ?? 0) + 1
-      occurrences.set(key, occurrence)
-      const slot = occurrence === 1 ? key : `${key}#${occurrence}`
-      ports[slot] ??= await allocate()
-      binding.published = String(ports[slot])
+      delete binding.published
       binding.host_ip ??= '127.0.0.1'
     }
   }
@@ -175,8 +173,37 @@ export async function prepareCompose(
     ),
   )
   write(join(task.dir, 'compose.json'), escaped)
-  task.compose = { context, ports, storage: engine.stdout.trim() }
+  task.compose = { context, ports: {}, storage: engine.stdout.trim() }
   save()
+}
+
+type Container = {
+  Service: string
+  Name: string
+  Publishers?: { TargetPort: number; PublishedPort: number; Protocol: string }[]
+}
+
+function publishedPorts(output: string) {
+  const containers: Container[] = output.startsWith('[')
+    ? JSON.parse(output)
+    : output
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map(line => JSON.parse(line))
+  const ports: Record<string, number> = {}
+  const counts = new Map<string, number>()
+  for (const container of containers.sort((a, b) =>
+    a.Name.localeCompare(b.Name, undefined, { numeric: true }),
+  )) {
+    for (const binding of container.Publishers ?? []) {
+      if (!binding.PublishedPort) continue
+      const key = `${container.Service}:${binding.TargetPort}/${binding.Protocol}`
+      const count = (counts.get(key) ?? 0) + 1
+      counts.set(key, count)
+      ports[count === 1 ? key : `${key}#${count}`] = binding.PublishedPort
+    }
+  }
+  return ports
 }
 
 export async function compose(task: Task, action: 'up' | 'stop' | 'down') {
@@ -193,21 +220,39 @@ export async function compose(task: Task, action: 'up' | 'stop' | 'down') {
       'Docker engine changed. Restore the task’s original Docker engine before managing its containers.',
     )
   }
+  if (action === 'up') {
+    // Older registry entries have snapshots with preassigned host ports.
+    const snapshot = read<Model | null>(file, null)
+    if (snapshot) {
+      const bindings = Object.values(snapshot.services).flatMap(service => service.ports ?? [])
+      if (bindings.some(binding => binding.published !== undefined)) {
+        for (const binding of bindings) delete binding.published
+        write(file, snapshot)
+      }
+    }
+  }
+  const args = [
+    ...prefix,
+    'compose',
+    '--project-name',
+    composeProjectName(task),
+    '--project-directory',
+    cwd,
+    '--file',
+    file,
+  ]
   await execute(
     [
       'docker',
-      ...prefix,
-      'compose',
-      '--project-name',
-      composeProjectName(task),
-      '--project-directory',
-      cwd,
-      '--file',
-      file,
+      ...args,
       action,
       ...(action === 'up' ? ['--detach'] : action === 'down' ? ['--remove-orphans'] : []),
     ],
     cwd,
     env,
   )
+  if (action === 'up')
+    task.compose.ports = publishedPorts(
+      run('docker', [...args, 'ps', '--format', 'json'], cwd, env),
+    )
 }

@@ -50,3 +50,4 @@ jobs:
         env:
           PARALLEL_WORKSPACE_REQUIRE_WT: '1'
           PARALLEL_WORKSPACE_TEST_COMPOSE: ${{ runner.os == 'Linux' && '1' || '' }}
+          PARALLEL_WORKSPACE_TEST_BROWSER: ${{ runner.os == 'Linux' && 'google-chrome' || '' }}

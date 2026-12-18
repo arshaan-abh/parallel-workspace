@@ -10,7 +10,7 @@ Run `node "<skill directory>/scripts/tasks.mts" TASK-<ACTION> ... --json` with t
 ## Starting work
 
 1. Run `TASK-START <name> --open` or `TASK-RESUME <name> --open` to open a separate VS Code window. If the result includes an editor error, use the returned worktree path to open it.
-2. Set each tool's working directory and all file paths to the returned worktree. Run `TASK-CHECK <name>` there before editing and whenever the working directory or branch changes. If this session cannot target the verified worktree, have the user start or resume Codex in the new window.
+2. Start the task's isolated Codex session with `TASK-SESSION <name>` in an interactive terminal. If the current session is outside that sandbox, hand the returned worktree path and launch command to the user before editing. The launcher checks the sandbox by attempting writes to the assigned worktree, task data, source checkout, and shared Git directory. If login is needed, use `TASK-SESSION <name> --login` for that task. Run lifecycle commands that update shared Git metadata from the source worktree.
 3. Use `TASK-RUN <name> -- <program> [args...]` for commands that need the task's environment. Use the returned Compose host ports for service connections. Configure long-running native services through [project setup](README.md#configuration) so the task can stop them.
 
 ## Task lifecycle

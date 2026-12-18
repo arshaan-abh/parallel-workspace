@@ -1,15 +1,24 @@
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { createServer as httpServer } from 'node:http'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { worktrunk } from '../scripts/runtime.mts'
+import { run, worktrunk } from '../scripts/runtime.mts'
 
 const cli = fileURLToPath(new URL('../scripts/tasks.mts', import.meta.url))
 const exec = promisify(execFile)
@@ -40,8 +49,8 @@ type Result = {
   cleaned?: boolean
 }
 
-function fixture(t: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), 'parallel workspace test-'))
+function fixture(t: TestContext, parent = tmpdir()) {
+  const root = mkdtempSync(join(parent, 'parallel workspace test-'))
   const source = join(root, 'project')
   const home = join(root, 'registry')
   mkdirSync(source)
@@ -80,7 +89,15 @@ function fixture(t: TestContext) {
       const message = failed.stdout?.startsWith('{')
         ? JSON.parse(failed.stdout).error
         : failed.message
-      throw new Error(message + (failed.stderr ? `\n${failed.stderr}` : ''))
+      const serviceLog =
+        typeof message === 'string'
+          ? /^Task services failed to start\. See (.+)$/.exec(message)?.[1]
+          : undefined
+      const diagnostics =
+        serviceLog && existsSync(serviceLog) ? readFileSync(serviceLog, 'utf8') : ''
+      throw new Error(
+        `${message}${failed.stderr ? `\n${failed.stderr}` : ''}${diagnostics ? `\n${diagnostics}` : ''}`,
+      )
     }
   }
   t.after(async () => {
@@ -88,7 +105,7 @@ function fixture(t: TestContext) {
     for (const task of tasks) await command(source, 'CANCEL', task.name, '--discard')
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
-  return { source, home, command, configure }
+  return { source, home, command, configure, env }
 }
 
 test('initialization and setup are idempotent and preserve local overrides', async t => {
@@ -107,6 +124,76 @@ test('initialization and setup are idempotent and preserve local overrides', asy
     { compose: false, ports: ['DB_PORT'], base: 'main' },
   )
 })
+
+test(
+  'a copied skill starts a task and passes its worktree to the editor launcher',
+  { skip: !wtAvailable },
+  async t => {
+    const { source, home, env } = fixture(t)
+    mkdirSync(home)
+    const packageRoot = join(home, 'installed', 'parallel-workspace')
+    mkdirSync(packageRoot, { recursive: true })
+    cpSync(dirname(cli), join(packageRoot, 'scripts'), { recursive: true })
+    cpSync(join(dirname(cli), '..', 'SKILL.md'), join(packageRoot, 'SKILL.md'))
+    let installed = packageRoot
+    if (process.env.PARALLEL_WORKSPACE_TEST_SKILLS) {
+      run(
+        'npm',
+        [
+          'exec',
+          '--yes',
+          '--package',
+          'skills@1.7.4',
+          '--',
+          'skills',
+          'add',
+          packageRoot,
+          '--agent',
+          'codex',
+          '--skill',
+          'parallel-workspace',
+          '--copy',
+          '--yes',
+        ],
+        source,
+        {
+          ...env,
+          DISABLE_TELEMETRY: '1',
+        },
+      )
+      const discovered = [join(source, '.agents', 'skills'), join(source, '.codex', 'skills')]
+        .map(root => join(root, 'parallel-workspace'))
+        .find(root => existsSync(join(root, 'scripts', 'tasks.mts')))
+      assert.ok(discovered, 'Skills CLI should install the skill and its scripts')
+      installed = discovered
+    }
+    const windows = process.platform === 'win32'
+    const editor = join(home, windows ? 'editor.cmd' : 'editor.sh')
+    const launchLog = join(home, 'editor-args.txt')
+    const script = windows
+      ? '@echo off\r\n> "%PW_TEST_EDITOR_LOG%" echo %1\r\n>> "%PW_TEST_EDITOR_LOG%" echo %2\r\n'
+      : '#!/bin/sh\nprintf "%s\\n" "$@" > "$PW_TEST_EDITOR_LOG"\n'
+    writeFileSync(editor, script, { mode: 0o700 })
+    const { stdout } = await exec(
+      process.execPath,
+      [join(installed, 'scripts', 'tasks.mts'), 'TASK-START', 'editor-smoke', '--open', '--json'],
+      {
+        cwd: source,
+        env: { ...env, PARALLEL_WORKSPACE_CODE: editor, PW_TEST_EDITOR_LOG: launchLog },
+      },
+    )
+    const task: Result = JSON.parse(stdout)
+    for (let attempt = 0; attempt < 30; attempt++) {
+      if (existsSync(launchLog) && readFileSync(launchLog, 'utf8').includes(task.path)) break
+      await delay(100)
+    }
+    const argv = readFileSync(launchLog, 'utf8')
+      .trim()
+      .split(/\r?\n/)
+      .map(arg => arg.replace(/^"|"$/g, ''))
+    assert.deepEqual(argv, ['--new-window', task.path])
+  },
+)
 
 test(
   'concurrent starts allocate distinct ports and protect the source checkout',
@@ -233,6 +320,140 @@ async function waitForPort(port: number, running: boolean) {
   }
   assert.fail(`Port ${port} did not become ${running ? 'reachable' : 'unreachable'}`)
 }
+
+test(
+  'native managed ports use OS allocation, retry collisions, and proxy traffic',
+  { skip: !wtAvailable },
+  async t => {
+    const { source, command, configure, env } = fixture(t)
+    writeFileSync(
+      join(source, 'server.mjs'),
+      [
+        'import { createServer } from "node:http"',
+        'import { writeFileSync, renameSync } from "node:fs"',
+        'const file = process.env.PARALLEL_WORKSPACE_PORT_FILE',
+        'const server = createServer((req, res) => res.end(process.env.PARALLEL_WORKSPACE_TASK))',
+        'server.listen(Number(process.env.PORT), "127.0.0.1", () => {',
+        '  writeFileSync(file + ".tmp", JSON.stringify(server.address().port))',
+        '  renameSync(file + ".tmp", file)',
+        '})',
+      ].join('\n'),
+    )
+    git(source, 'add', '.')
+    git(source, 'commit', '-m', 'Add managed HTTP service')
+    configure({ services: [{ command: ['node', 'server.mjs'], port: 'PORT', mode: 'dynamic' }] })
+    const dynamic = await command(source, 'START', 'dynamic')
+    assert.ok(dynamic.ports.PORT > 0)
+    assert.equal(await (await fetch(`http://127.0.0.1:${dynamic.ports.PORT}`)).text(), 'dynamic')
+
+    const otherHome = join(env.PARALLEL_WORKSPACE_HOME, 'another-registry')
+    const otherEnv = { ...env, PARALLEL_WORKSPACE_HOME: otherHome }
+    const other = async (action: string) => {
+      const { stdout } = await exec(process.execPath, [cli, `TASK-${action}`, 'other', '--json'], {
+        cwd: source,
+        env: otherEnv,
+      })
+      return JSON.parse(stdout) as Result
+    }
+    const independent = await other('START')
+    try {
+      assert.notEqual(independent.ports.PORT, dynamic.ports.PORT)
+    } finally {
+      await other('CANCEL')
+    }
+
+    configure({ services: [{ command: ['node', 'server.mjs'], port: 'PORT', mode: 'fixed' }] })
+    const fixed = await command(source, 'START', 'fixed')
+    await command(source, 'PAUSE', 'fixed')
+    const competitor = createServer()
+    await new Promise<void>((success, failure) => {
+      competitor.once('error', failure)
+      competitor.listen(fixed.ports.PORT, '127.0.0.1', success)
+    })
+    try {
+      const rebound = await command(source, 'RESUME', 'fixed')
+      assert.notEqual(rebound.ports.PORT, fixed.ports.PORT)
+      await waitForPort(rebound.ports.PORT, true)
+    } finally {
+      competitor.close()
+    }
+    configure({ services: [{ command: ['node', 'server.mjs'], port: 'PORT', mode: 'proxy' }] })
+    const proxy = await command(source, 'START', 'proxy')
+    assert.equal(await (await fetch(`http://127.0.0.1:${proxy.ports.PORT}`)).text(), 'proxy')
+    await command(source, 'PAUSE', 'proxy')
+    await waitForPort(proxy.ports.PORT, false)
+    const resumed = await command(source, 'RESUME', 'proxy')
+    assert.equal(resumed.ports.PORT, proxy.ports.PORT)
+  },
+)
+
+test(
+  'the installed Codex sandbox permits task writes and denies writes to the source',
+  {
+    skip: !wtAvailable || !process.env.PARALLEL_WORKSPACE_TEST_CODEX,
+  },
+  async t => {
+    const { source, command } = fixture(t, homedir())
+    const task = await command(source, 'START', 'sandbox')
+    const result = await command<{ path: string; sandboxVerified: boolean }>(
+      source,
+      'SESSION',
+      'sandbox',
+      '--check',
+    )
+    assert.equal(result.path, task.path)
+    assert.equal(result.sandboxVerified, true)
+  },
+)
+
+test(
+  'Chromium persists a cookie within one task profile and isolates a second profile',
+  {
+    skip: !wtAvailable || !process.env.PARALLEL_WORKSPACE_TEST_BROWSER,
+  },
+  async t => {
+    const { source, env, command } = fixture(t)
+    const browser = process.env.PARALLEL_WORKSPACE_TEST_BROWSER
+    assert.ok(browser)
+    const server = httpServer((req, res) => {
+      res.setHeader('content-type', 'text/html')
+      if (req.url === '/set') res.setHeader('set-cookie', 'workspace=first; Max-Age=86400; Path=/')
+      const value = req.headers.cookie?.includes('workspace=first')
+        ? 'stored-cookie'
+        : 'no-task-cookie'
+      res.end(`<!doctype html><p>${value}</p>`)
+    })
+    await new Promise<void>(success => server.listen(0, '127.0.0.1', success))
+    t.after(() => server.close())
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const first = await command(source, 'START', 'cookie-first')
+    const second = await command(source, 'START', 'cookie-second')
+    const visit = async (task: Result, path: string) => {
+      const { stdout } = await exec(
+        process.execPath,
+        [
+          cli,
+          'TASK-BROWSER',
+          task.name,
+          '--wait',
+          '--',
+          browser,
+          '--headless=new',
+          '--dump-dom',
+          '--disable-gpu',
+          ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+          `http://127.0.0.1:${address.port}${path}`,
+        ],
+        { cwd: task.path, env, timeout: 45_000 },
+      )
+      return stdout
+    }
+    await visit(first, '/set')
+    assert.match(await visit(first, '/read'), /stored-cookie/)
+    assert.match(await visit(second, '/read'), /no-task-cookie/)
+  },
+)
 
 test(
   'pause and resume control only the task’s native services',
