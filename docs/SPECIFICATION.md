@@ -10,11 +10,11 @@ For database and service isolation, optionally add Docker Compose.
 
 **No WSL migration is necessary.** You can also access Windows projects from WSL through `/mnt/c/`, although native Windows tooling is preferable when keeping your projects on Windows drives.
 
-___
+---
 
 Ok, how about a skill that helps the agents to flawlessly use this technique? With special commands (in the prompt) like "START-TASK task-name" and "END-task task-name". Or something similar to that?
 
-___
+---
 
 **Yes. This is an excellent use case for a custom Codex skill.** I'd call it `parallel-workspace` and give it these commands:
 
@@ -44,7 +44,7 @@ Redesign the login page.
 
 **Important:** Scripts should enforce isolation, rather than relying solely on agent instructions. Creating a worktree also requires ensuring the agent actually operates within that worktree—not its original VS Code workspace.
 
-___
+---
 
 ### **1. Recommended project structure**
 
@@ -76,7 +76,7 @@ GitHub
 
 **My recommendation:** use Skills CLI for scaffolding and distribution, Codex's built-in `$skill-creator` for authoring, and Worktrunk as the underlying worktree manager. You don't need a full application framework.
 
-___
+---
 
 **Make Docker Compose an optional integration that the skill detects automatically.**
 
@@ -94,7 +94,7 @@ For projects without Docker, use native resource management instead.
 
 Implement this through a reusable `scripts/docker.ps1` module. **Don't require users to Dockerize their projects or automatically modify their existing Compose configurations.**
 
-___
+---
 
 I'd use a consistent `TASK-<ACTION>` convention.
 
@@ -120,19 +120,20 @@ TASK-START redesign-dashboard
 
 I'd deliberately separate **FINISH** from **MERGE** to prevent uncontrolled integration conflicts.
 
-___
+---
 
 Does this skill only work in Windows?
-___
+
+---
 
 **Not necessarily.** The skill itself is platform-independent, but its supporting scripts determine compatibility.
 
 | Implementation         | Windows | Linux | macOS |
 | ---------------------- | ------- | ----- | ----- |
-| Windows PowerShell 5.1 | ✅       | ❌     | ❌     |
-| PowerShell 7           | ✅       | ✅     | ✅     |
-| Python                 | ✅       | ✅     | ✅     |
-| TypeScript + Node.js   | ✅       | ✅     | ✅     |
+| Windows PowerShell 5.1 | ✅      | ❌    | ❌    |
+| PowerShell 7           | ✅      | ✅    | ✅    |
+| Python                 | ✅      | ✅    | ✅    |
+| TypeScript + Node.js   | ✅      | ✅    | ✅    |
 
 I'd recommend **TypeScript + Node.js + Worktrunk** for a globally published skill.
 
@@ -140,10 +141,11 @@ Node.js is already required by the Skills CLI. Use cross-platform libraries and 
 
 Prioritize Windows support initially, but design and test for all three platforms.
 
-___
+---
 
 It should have a init command as well right? For installing the needed stuff.
-___
+
+---
 
 **Yes. I'd add two initialization commands**, separating machine-wide setup from project-specific setup.
 
@@ -158,7 +160,7 @@ ___
 
 Both initialization commands should be **idempotent**, preserve existing configurations, and request approval before installing system-level dependencies. Docker should remain optional.
 
-___
+---
 
 I'd prioritize these improvements before publishing:
 
@@ -179,3 +181,25 @@ I'd prioritize these improvements before publishing:
 | Browser session and cookie isolation                                      | 8/10       |
 
 **Most importantly:** keep critical operations in deterministic, tested scripts—not AI-generated shell commands. The agent should coordinate the workflow; the scripts should enforce its correctness.
+
+---
+
+## Specification Precedence and Conflict Resolution
+
+This specification contains requirements and design decisions accumulated
+chronologically. When earlier and later sections conflict, the later
+decision takes precedence.
+
+- Treat newer decisions as revisions of earlier ones, not additional
+  requirements.
+- Preserve earlier requirements that remain compatible with newer decisions.
+- Use TypeScript and Node.js as the primary implementation stack instead
+  of PowerShell, allowing platform-specific adapters where necessary.
+- Use `TASK-<ACTION>` as the canonical command naming convention
+  (e.g., `TASK-START` instead of `START-TASK`).
+- Resolve ambiguous or overlapping requirements consistently with the
+  project's latest architecture and objectives.
+- Request clarification when a material conflict cannot be resolved
+  using these rules.
+
+Do not reintroduce superseded decisions during implementation.
