@@ -20,3 +20,11 @@ Run `node "<skill directory>/scripts/tasks.mts" TASK-<ACTION> ... --json` with t
 - `TASK-FINISH <name>` validates and records the task revision. Review and stage changes first, and supply `--message` when committing. Invoke `TASK-MERGE <name>` only when the user requests integration.
 - Preview `TASK-CANCEL <name> --dry-run` and `TASK-CLEANUP --dry-run` before removing resources. Run cancellation from the source worktree. Use `--discard` only with authorization to discard uncommitted changes.
 - Run `TASK-INIT`, `TASK-SETUP`, or `TASK-DOCTOR` for initialization and diagnostics. Get approval before running `TASK-INIT --install` or `TASK-UPDATE --apply`, which invoke a system package manager.
+
+## Companion skills
+
+- Open [Worktrunk](references/upstream/worktrunk/SKILL.md) when `TASK-DOCTOR` points to a Worktrunk configuration, worktree targeting, or shell integration issue.
+- Open [service setup](references/skills/parallel-workspace-service-setup/SKILL.md) to configure supervised services and ports. Use [Docker Compose Patterns](references/upstream/docker-compose-patterns/SKILL.md) for Compose file design in a project that already uses Compose or when the user requests it.
+- Open [project verification](references/skills/parallel-workspace-verification/SKILL.md) when a change needs a specific verification plan, a browser check, or this repository's integration tests.
+
+Use the companions as references within the authorized task scope. Manage registered worktrees and services through `TASK-*` so the registry and resource ownership stay consistent.

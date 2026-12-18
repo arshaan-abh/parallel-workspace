@@ -9,7 +9,7 @@ Use Node.js 24 or later, Git 2.43 or later, and [Worktrunk 0.85.1](https://githu
 Install the skill through Skills CLI using the path to this checkout.
 
 ```text
-npx skills add <path-to-parallel-workspace> -a codex -g
+npx skills add <path-to-parallel-workspace> -a codex --skill parallel-workspace -g
 ```
 
 In a Codex session for the project, invoke the skill to provision the workspace. Start the sandboxed session with `TASK-SESSION <name>` from an interactive terminal in the new window. A terminal user can also pass `--session` to `TASK-START` or `TASK-RESUME`.
@@ -94,6 +94,10 @@ Use a service object such as `{ "command": ["node", "server.mjs"], "port": "PORT
 - `dynamic` passes `0` to the service so the operating system chooses the listening port. The supervisor reports the bound port as the task's port.
 - `fixed` passes the reserved port. The supervisor replaces occupied reservations before launch and retries if a startup failure leaves the port occupied.
 - `proxy` binds a loopback TCP listener before launching the service, then forwards it to the service's OS-assigned port. The proxy holds the advertised port while the task is running. On resume it reuses that port if it is available.
+
+## Companion skills
+
+The main skill loads optional helpers for Worktrunk diagnostics, Compose authoring, managed service setup, and project verification. They ship with `parallel-workspace` and require no separate plugin installation. Browser checks are part of project verification. [Companion skills and upstream versions](references/README.md)
 
 ## Development
 

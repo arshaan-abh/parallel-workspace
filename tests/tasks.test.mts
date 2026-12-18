@@ -135,6 +135,10 @@ test(
     mkdirSync(packageRoot, { recursive: true })
     cpSync(dirname(cli), join(packageRoot, 'scripts'), { recursive: true })
     cpSync(join(dirname(cli), '..', 'SKILL.md'), join(packageRoot, 'SKILL.md'))
+    cpSync(join(dirname(cli), '..', 'README.md'), join(packageRoot, 'README.md'))
+    cpSync(join(dirname(cli), '..', 'references'), join(packageRoot, 'references'), {
+      recursive: true,
+    })
     let installed = packageRoot
     if (process.env.PARALLEL_WORKSPACE_TEST_SKILLS) {
       run(
@@ -166,6 +170,19 @@ test(
         .find(root => existsSync(join(root, 'scripts', 'tasks.mts')))
       assert.ok(discovered, 'Skills CLI should install the skill and its scripts')
       installed = discovered
+    }
+    for (const companion of [
+      'upstream/worktrunk/SKILL.md',
+      'upstream/worktrunk/reference/troubleshooting.md',
+      'upstream/docker-compose-patterns/SKILL.md',
+      'upstream/docker-compose-patterns/checks/verification.md',
+      'skills/parallel-workspace-service-setup/SKILL.md',
+      'skills/parallel-workspace-verification/SKILL.md',
+    ]) {
+      assert.ok(
+        existsSync(join(installed, 'references', companion)),
+        `Missing companion: ${companion}`,
+      )
     }
     const windows = process.platform === 'win32'
     const editor = join(home, windows ? 'editor.cmd' : 'editor.sh')
