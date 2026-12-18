@@ -1,0 +1,50 @@
+name: Test
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Fetch and verify Worktrunk
+        shell: pwsh
+        run: |
+          $arch = if ([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq 'Arm64') { 'aarch64' } else { 'x86_64' }
+          $archive = if ($IsWindows) { "worktrunk-$arch-pc-windows-msvc.zip" }
+            elseif ($IsMacOS) { "worktrunk-$arch-apple-darwin.tar.xz" }
+            else { "worktrunk-$arch-unknown-linux-musl.tar.xz" }
+          $root = Join-Path $env:RUNNER_TEMP worktrunk
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $file = Join-Path $root $archive
+          $url = "https://github.com/max-sixty/worktrunk/releases/download/v0.85.1/$archive"
+          Invoke-WebRequest $url -OutFile $file
+          Invoke-WebRequest "$url.sha256" -OutFile "$file.sha256"
+          $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
+          if ((Get-FileHash -LiteralPath $file).Hash -ne $expected) { throw 'Worktrunk checksum mismatch' }
+          if ($IsWindows) { Expand-Archive -LiteralPath $file -DestinationPath $root }
+          else {
+            tar -xf $file -C $root
+            if ($LASTEXITCODE -ne 0) { throw 'Worktrunk extraction failed' }
+          }
+          $binary = if ($IsWindows) { 'wt.exe' } else { 'wt' }
+          $wt = Get-ChildItem -LiteralPath $root -Recurse -File -Filter $binary | Select-Object -First 1
+          if (!$wt) { throw 'Worktrunk executable missing' }
+          "PARALLEL_WORKSPACE_WT=$($wt.FullName)" >> $env:GITHUB_ENV
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+        env:
+          PARALLEL_WORKSPACE_REQUIRE_WT: '1'
+          PARALLEL_WORKSPACE_TEST_COMPOSE: ${{ runner.os == 'Linux' && '1' || '' }}

@@ -1,19 +1,22 @@
 ---
-
 name: parallel-workspace
-description: A brief description of what this skill does
+description: Run the TASK-* commands for isolated Codex work in Git worktrees. Use when asked to start, resume, inspect, sync, pause, finish, merge, or clean up a parallel task workspace, or set up its Worktrunk lifecycle tooling.
 ---
 
-# parallel-workspace
+# Parallel workspace
 
-Instructions for the agent to follow when this skill is activated.
+Run `node "<skill directory>/scripts/tasks.mts" TASK-<ACTION> ... --json` with the target project's working directory. Use the actual path of this skill's directory and keep it available when changing working directories. See [the README](README.md) for flags, prerequisites, and project configuration.
 
-## When to use
+## Starting work
 
-Describe when this skill should be used.
+1. Run `TASK-START <name> --open` or `TASK-RESUME <name> --open` to open a separate VS Code window. If the result includes an editor error, use the returned worktree path to open it.
+2. Set each tool's working directory and all file paths to the returned worktree. Run `TASK-CHECK <name>` there before editing and whenever the working directory or branch changes. If this session cannot target the verified worktree, have the user start or resume Codex in the new window.
+3. Use `TASK-RUN <name> -- <program> [args...]` for commands that need the task's environment. Use the returned Compose host ports for service connections. Configure long-running native services through [project setup](README.md#configuration) so the task can stop them.
 
-## Instructions
+## Task lifecycle
 
-1. First step
-2. Second step
-3. Additional steps as needed
+- `TASK-LIST` shows tasks across projects. `TASK-STATUS [name]` shows the current task or repository's tasks and can report overlapping files.
+- `TASK-SYNC <name>` brings in changes from the base. Inspect and resolve any Git conflicts in the verified task worktree. Use `TASK-PAUSE <name>` to stop services while retaining the workspace.
+- `TASK-FINISH <name>` validates and records the task revision. Review and stage changes first, and supply `--message` when committing. Invoke `TASK-MERGE <name>` only when the user requests integration.
+- Preview `TASK-CANCEL <name> --dry-run` and `TASK-CLEANUP --dry-run` before removing resources. Run cancellation from the source worktree. Use `--discard` only with authorization to discard uncommitted changes.
+- Run `TASK-INIT`, `TASK-SETUP`, or `TASK-DOCTOR` for initialization and diagnostics. Get approval before running `TASK-INIT --install` or `TASK-UPDATE --apply`, which invoke a system package manager.
