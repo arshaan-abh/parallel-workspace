@@ -1,11 +1,11 @@
 ---
 name: parallel-workspace-service-setup
-description: Configure or diagnose a parallel-workspace task's native services, managed ports, local databases, or Docker Compose integration during TASK-SETUP and TASK-DOCTOR.
+description: Configure or diagnose a parallel-workspace task's native services, managed ports, local databases, or Docker Compose integration.
 ---
 
 # Service setup
 
-Use the [configuration reference](../../../README.md#configuration) for the settings this skill supports. Run `TASK-SETUP` from the target repository and use the returned configuration path. Preserve existing settings and review the project's install, check, and service commands before using them on the host. Make changes to the common Git configuration from the authorized source terminal.
+Use the [configuration reference](../../../README.md#configuration) for the settings this skill supports. `TASK-DOCTOR` reports the configuration path and detected defaults when run from the target repository. Preserve existing settings and review the project's install, check, and service commands before using them on the host. Make changes to the common Git configuration from the authorized source terminal.
 
 ## Native services
 

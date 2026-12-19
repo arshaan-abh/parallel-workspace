@@ -20,7 +20,7 @@ import {
   portAllocator,
   portAvailable,
   probeGit,
-  read,
+  projectConfigPath,
   repo,
   run,
   samePath,
@@ -29,14 +29,12 @@ import {
   windows,
   worktrees,
   worktrunk,
-  write,
+  worktrunkInstallCommand,
   wt,
 } from './runtime.mts'
 import type { Command, Registry, Task } from './runtime.mts'
 
 const actions = {
-  INIT: { flags: ['install'], usage: 'Initialize the registry and check tools' },
-  SETUP: { flags: ['base'], usage: 'Detect the project stack and initialize local configuration' },
   START: {
     flags: ['base', 'open', 'session', 'skip-compose'],
     name: true,
@@ -74,7 +72,7 @@ const actions = {
   DOCTOR: { flags: [], usage: 'Diagnose the environment and task registry' },
   UPDATE: {
     flags: ['apply'],
-    usage: 'Report tooling updates or apply an approved Worktrunk update',
+    usage: 'Report or apply an approved Worktrunk installation or update',
   },
   CHECK: {
     flags: [],
@@ -115,7 +113,6 @@ const options = {
   all: { type: 'boolean' },
   discard: { type: 'boolean' },
   'dry-run': { type: 'boolean' },
-  install: { type: 'boolean' },
   apply: { type: 'boolean' },
 } as const
 const cwd = process.cwd()
@@ -345,12 +342,20 @@ function toolReport() {
   }
 }
 
-function installPlan(update: boolean): Command {
-  if (windows)
-    return ['winget', update ? 'upgrade' : 'install', '--id', 'max-sixty.worktrunk', '--exact']
-  if (capture('brew', ['--version'], cwd).status === 0)
-    return ['brew', update ? 'upgrade' : 'install', 'worktrunk']
-  return ['cargo', 'install', 'worktrunk', '--locked']
+function diagnoseProject() {
+  if (probeGit(cwd, 'rev-parse', '--is-inside-work-tree').stdout?.trim() !== 'true') return
+  const current = repo(cwd)
+  const file = projectConfigPath(current.project)
+  try {
+    return {
+      file,
+      detected: stack(current.path),
+      compose: composeFiles(current.path),
+      config: config(current.project),
+    }
+  } catch (error) {
+    return { file, error: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 async function diagnose(registry: Registry) {
@@ -450,24 +455,19 @@ async function main() {
 
   const result = await locked(async (registry, save) => {
     if (action === 'LIST') return registry.tasks.map(taskState)
-    if (action === 'INIT' || action === 'UPDATE' || action === 'DOCTOR') {
-      if (action === 'INIT' && !existsSync(join(home, 'registry.json'))) save()
+    if (action === 'UPDATE' || action === 'DOCTOR') {
       let tools = toolReport()
-      if (
-        (action === 'INIT' && values.install && !tools.worktrunk) ||
-        (action === 'UPDATE' && values.apply)
-      ) {
-        await execute(installPlan(action === 'UPDATE'), cwd)
+      const worktrunkCommand =
+        !tools.worktrunk || action === 'UPDATE'
+          ? worktrunkInstallCommand(cwd, Boolean(tools.worktrunk))
+          : undefined
+      if (worktrunkCommand && action === 'UPDATE' && values.apply) {
+        await execute(worktrunkCommand, cwd)
         tools = toolReport()
       }
-      const report = {
-        home,
-        tools,
-        worktrunkCommand:
-          !tools.worktrunk || action === 'UPDATE' ? installPlan(action === 'UPDATE') : undefined,
-      }
+      const report = { home, tools, worktrunkCommand }
       if (action !== 'DOCTOR') return report
-      return { ...report, tasks: await diagnose(registry) }
+      return { ...report, project: diagnoseProject(), tasks: await diagnose(registry) }
     }
     if (action === 'CLEANUP') {
       const candidates = registry.tasks.filter(
@@ -495,23 +495,6 @@ async function main() {
       return selected
         ? { ...taskState(selected), overlaps: overlaps(selected, registry) }
         : tasks.map(taskState)
-    }
-    if (action === 'SETUP') {
-      const current = repo(cwd)
-      const file = join(current.project, 'parallel-workspace.json')
-      if (values.base !== undefined) baseRef(current.path, values.base)
-      if (!existsSync(file) || values.base !== undefined) {
-        write(file, {
-          ...read(file, {}),
-          ...(values.base === undefined ? {} : { base: values.base }),
-        })
-      }
-      return {
-        file,
-        detected: stack(current.path),
-        compose: composeFiles(current.path),
-        config: config(current.project),
-      }
     }
     if (action === 'START') {
       const current = repo(cwd)

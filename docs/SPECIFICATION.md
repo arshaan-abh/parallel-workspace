@@ -143,22 +143,11 @@ Prioritize Windows support initially, but design and test for all three platform
 
 ---
 
-It should have a init command as well right? For installing the needed stuff.
+## First use and prerequisites
 
----
+`TASK-START` is the first command after installation. It initializes the local registry as needed, checks for Worktrunk, and provisions the worktree using project overrides and detected defaults. It detects dependency and validation commands from the worktree and starts detected Compose services or configured native services. Existing configuration takes precedence over detection. Setup requires no project configuration file and preserves existing settings.
 
-**Yes. I'd add two initialization commands**, separating machine-wide setup from project-specific setup.
-
-| Command       | Purpose                                                                                                     |
-| ------------- | ----------------------------------------------------------------------------------------------------------- |
-| `TASK-INIT`   | Detect OS, check dependencies, offer to install missing tools, and initialize the global resource registry. |
-| `TASK-SETUP`  | Detect project stack, configure environment isolation, ports, services and lifecycle hooks.                 |
-| `TASK-DOCTOR` | Diagnose dependencies and configuration problems.                                                           |
-| `TASK-UPDATE` | Update managed dependencies and tooling.                                                                    |
-
-`TASK-START` should automatically detect whether initialization is needed.
-
-Both initialization commands should be **idempotent**, preserve existing configurations, and request approval before installing system-level dependencies. Docker should remain optional.
+`TASK-DOCTOR` reports tooling health, the repository configuration location, and detected defaults. A missing Worktrunk executable produces an actionable install message. Installing or updating system tools requires explicit approval. Docker remains optional.
 
 ---
 

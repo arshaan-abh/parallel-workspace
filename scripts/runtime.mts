@@ -188,6 +188,14 @@ export const git = (cwd: string, ...args: string[]) => run('git', args, cwd, git
 export const probeGit = (cwd: string, ...args: string[]) => capture('git', args, cwd, gitEnv)
 export const wt = (cwd: string, ...args: string[]) => run(worktrunk(cwd), args, cwd, gitEnv)
 
+export function worktrunkInstallCommand(cwd: string, update: boolean): Command {
+  if (windows)
+    return ['winget', update ? 'upgrade' : 'install', '--id', 'max-sixty.worktrunk', '--exact']
+  if (capture('brew', ['--version'], cwd).status === 0)
+    return ['brew', update ? 'upgrade' : 'install', 'worktrunk']
+  return ['cargo', 'install', 'worktrunk', '--locked']
+}
+
 export function worktrunk(cwd: string) {
   const tools = process.env.PARALLEL_WORKSPACE_WT
     ? [process.env.PARALLEL_WORKSPACE_WT]
@@ -203,7 +211,13 @@ export function worktrunk(cwd: string) {
     const version = capture(command, ['--version'], cwd)
     if (version.status === 0 && /^(wt|worktrunk)\s+v?\d/i.test(version.stdout)) return command
   }
-  throw Error('Worktrunk is required. Run TASK-INIT for setup instructions.')
+  const install = worktrunkInstallCommand(cwd, false).join(' ')
+  const problem = process.env.PARALLEL_WORKSPACE_WT
+    ? 'PARALLEL_WORKSPACE_WT does not point to a working Worktrunk executable.'
+    : 'Worktrunk is required and was not found on PATH.'
+  throw Error(
+    `${problem} Install it with \`${install}\` or set PARALLEL_WORKSPACE_WT to its executable.`,
+  )
 }
 
 export function samePath(a: string, b: string) {
@@ -251,10 +265,12 @@ export function verify(task: Task, cwd = task.path) {
   }
 }
 
+export const projectConfigPath = (project: string) => join(project, 'parallel-workspace.json')
+
 export function config(project: string): Config {
   const result = {
     ...read<Config>(join(home, 'config.json'), {}),
-    ...read<Config>(join(project, 'parallel-workspace.json'), {}),
+    ...read<Config>(projectConfigPath(project), {}),
   }
   const isCommand = (value: unknown) =>
     Array.isArray(value) &&

@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -60,6 +61,7 @@ function fixture(t: TestContext, parent = tmpdir()) {
   const env = {
     ...process.env,
     PARALLEL_WORKSPACE_HOME: home,
+    PARALLEL_WORKSPACE_WT: process.env.PARALLEL_WORKSPACE_WT,
     GIT_AUTHOR_NAME: 'Test',
     GIT_AUTHOR_EMAIL: 'test@example.org',
     GIT_COMMITTER_NAME: 'Test',
@@ -111,22 +113,64 @@ function fixture(t: TestContext, parent = tmpdir()) {
   return { source, home, command, configure, env }
 }
 
-test('initialization and setup are idempotent and preserve local overrides', async t => {
-  const { command, home, source, configure } = fixture(t)
-  await command(source, 'INIT')
-  await command(source, 'INIT')
-  assert.deepEqual(JSON.parse(readFileSync(join(home, 'registry.json'), 'utf8')), {
-    version: 1,
-    tasks: [],
-  })
-  configure({ compose: false, ports: ['DB_PORT'] })
-  await command(source, 'SETUP', '--base', 'main')
-  await command(source, 'SETUP')
-  assert.deepEqual(
-    JSON.parse(readFileSync(join(source, '.git', 'parallel-workspace.json'), 'utf8')),
-    { compose: false, ports: ['DB_PORT'], base: 'main' },
+test('a missing Worktrunk reports the install command before registering a task', async t => {
+  const { command, env, home, source } = fixture(t)
+  env.PARALLEL_WORKSPACE_WT = join(home, 'missing-worktrunk')
+  const doctor = await command<{
+    tools: { worktrunk: string | null }
+    worktrunkCommand: string[]
+    project: { file: string }
+  }>(source, 'DOCTOR')
+  assert.equal(doctor.tools.worktrunk, null)
+  assert.equal(doctor.worktrunkCommand[1], 'install')
+  assert.equal(
+    doctor.project.file,
+    join(realpathSync.native(join(source, '.git')), 'parallel-workspace.json'),
   )
+  const update = await command<{ worktrunkCommand: string[] }>(source, 'UPDATE')
+  assert.deepEqual(update.worktrunkCommand, doctor.worktrunkCommand)
+  await assert.rejects(command(source, 'START', 'missing-tool'), error => {
+    assert.ok(error instanceof Error)
+    assert.ok(error.message.includes(doctor.worktrunkCommand.join(' ')))
+    return true
+  })
+  assert.equal(existsSync(join(home, 'registry.json')), false)
+  for (const action of ['INIT', 'SETUP']) {
+    await assert.rejects(command(source, action), /Unknown command/)
+  }
 })
+
+test(
+  'first start initializes the registry and later starts honor local settings',
+  { skip: !wtAvailable },
+  async t => {
+    const { command, home, source, configure } = fixture(t)
+    const registry = join(home, 'registry.json')
+    const config = join(source, '.git', 'parallel-workspace.json')
+    assert.equal(existsSync(registry), false)
+    const first = await command(source, 'START', 'first')
+    assert.equal(first.state, 'active')
+    assert.ok(first.ports.PORT)
+    assert.equal(existsSync(registry), true)
+    assert.equal(existsSync(config), false)
+
+    git(source, 'branch', 'dev')
+    configure({ base: 'dev', compose: false, ports: ['DB_PORT'] })
+    const original = readFileSync(config, 'utf8')
+    const second = await command<Result & { base: string }>(source, 'START', 'second')
+    assert.equal(second.base, 'dev')
+    assert.deepEqual(Object.keys(second.ports), ['DB_PORT'])
+    const third = await command<Result & { base: string }>(
+      source,
+      'START',
+      'third',
+      '--base',
+      'main',
+    )
+    assert.equal(third.base, 'main')
+    assert.equal(readFileSync(config, 'utf8'), original)
+  },
+)
 
 test(
   'a copied skill starts a task and passes its worktree to the editor launcher',

@@ -20,11 +20,11 @@ $parallel-workspace TASK-START redesign-dashboard
 Redesign the dashboard.
 ```
 
+`TASK-START` initializes the local registry as needed and uses the project's settings and detected defaults. If Worktrunk is missing, the error shows an install command. `TASK-DOCTOR` can report prerequisites and project settings at any time.
+
 You can invoke the same commands directly from your project.
 
 ```text
-node "<skill directory>/scripts/tasks.mts" TASK-INIT
-node "<skill directory>/scripts/tasks.mts" TASK-SETUP --base main
 node "<skill directory>/scripts/tasks.mts" TASK-START redesign-dashboard --open
 node "<skill directory>/scripts/tasks.mts" TASK-SESSION redesign-dashboard
 ```
@@ -49,8 +49,6 @@ Use `TASK-PAUSE` to stop a task's services. Preview removal with `TASK-CANCEL --
 
 | Command                                                                     | Behavior                                                                                                                                                                         |
 | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TASK-INIT [--install]`                                                     | Initialize the task registry, check tools, and display the Worktrunk install command. The flag authorizes installing Worktrunk through a package manager.                        |
-| `TASK-SETUP [--base <branch>]`                                              | Detect common project stacks and initialize repository-local settings.                                                                                                           |
 | `TASK-START <name> [--base <branch>] [--open] [--session] [--skip-compose]` | Create a worktree and branch, install dependencies, and start services. The primary worktree's branch is the default base.                                                       |
 | `TASK-RESUME <name> [--open] [--session] [--skip-compose\|--with-compose]`  | Continue an interrupted setup or reactivate an existing workspace.                                                                                                               |
 | `TASK-LIST`                                                                 | List tasks across all repositories in this registry.                                                                                                                             |
@@ -65,8 +63,8 @@ Use `TASK-PAUSE` to stop a task's services. Preview removal with `TASK-CANCEL --
 | `TASK-MERGE <name> [--dry-run]`                                             | Rerun validation with the task's services, stop those services, and fast-forward a clean local base worktree to the finished revision.                                           |
 | `TASK-CANCEL <name> [--dry-run] [--discard]`                                | From the source worktree, remove the task worktree and stop its services. The branch and persistent data are retained. The discard flag authorizes removing uncommitted changes. |
 | `TASK-CLEANUP [--dry-run]`                                                  | Release service and port reservations for missing worktrees when their repository is still accessible.                                                                           |
-| `TASK-DOCTOR`                                                               | Report tool availability, verify registered worktrees, and detect conflicting port reservations.                                                                                 |
-| `TASK-UPDATE [--apply]`                                                     | Report the configured Worktrunk update command. The flag authorizes running it.                                                                                                  |
+| `TASK-DOCTOR`                                                               | Report tool availability, detected project defaults, and registered worktree and port issues.                                                                                    |
+| `TASK-UPDATE [--apply]`                                                     | Report the Worktrunk install or update command. The flag authorizes running it.                                                                                                  |
 
 Add `--json` before any `--` separator for machine-readable results. Child process output goes to stderr in JSON mode. Use `--help` for the command list.
 
@@ -74,7 +72,7 @@ Add `--json` before any `--` separator for machine-readable results. Child proce
 
 The registry defaults to `~/.parallel-workspace`. `PARALLEL_WORKSPACE_HOME` selects a different local registry, which should be shared by all sessions that need to coordinate ports. `PARALLEL_WORKSPACE_WT` and `PARALLEL_WORKSPACE_CODE` can point at specific executables.
 
-Place optional defaults in `config.json` in the registry directory. Override any setting in `parallel-workspace.json` in the repository's common Git directory. `TASK-SETUP` prints the path and preserves existing settings. Example settings for a project that supplies its own development server follow.
+Place optional defaults in `config.json` in the registry directory. Override any setting in `parallel-workspace.json` in the repository's common Git directory. `TASK-DOCTOR` reports the repository configuration path and current settings. Use `--base <branch>` on `TASK-START` to override the base for a single task. Example settings for a project that supplies its own development server follow.
 
 ```json
 {

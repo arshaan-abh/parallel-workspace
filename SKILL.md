@@ -1,6 +1,6 @@
 ---
 name: parallel-workspace
-description: Run the TASK-* commands for isolated Codex work in Git worktrees. Use when asked to start, resume, inspect, sync, pause, finish, merge, or clean up a parallel task workspace, or set up its Worktrunk lifecycle tooling.
+description: Run the TASK-* commands for isolated Codex work in Git worktrees. Use when asked to start, resume, inspect, sync, pause, finish, merge, or clean up a parallel task workspace, or diagnose its tooling.
 ---
 
 # Parallel workspace
@@ -13,7 +13,7 @@ Edit inside the verified Codex session launched by `TASK-SESSION` or `--session`
 
 ## Starting work
 
-1. Run `TASK-START <name> --open` or `TASK-RESUME <name> --open` to request a separate VS Code window. Report the request as such unless the window is confirmed. If the result includes `editorError`, report it and use the returned path to open the worktree. When the task can proceed without Compose services, add `--skip-compose`. This choice applies to the task and persists across resumes. `TASK-RESUME <name> --with-compose` restores the project's Compose behavior.
+1. Run `TASK-START <name> --open` even on first use. It initializes the registry and picks up project settings and detected defaults. Use `TASK-RESUME <name> --open` for an existing task. Report the VS Code launch as a request unless the window is confirmed. If the result includes `editorError`, report it and use the returned path to open the worktree. When the task can proceed without Compose services, add `--skip-compose`. This choice applies to the task and persists across resumes. `TASK-RESUME <name> --with-compose` restores the project's Compose behavior.
 2. Start the task's isolated Codex session with `TASK-SESSION <name>` in an interactive terminal. If the current session is outside that sandbox, hand the returned worktree path and launch command to the user before editing. The launcher checks the sandbox by attempting writes to the assigned worktree, task data, source checkout, and shared Git directory. If login is needed, use `TASK-SESSION <name> --login` for that task. Run lifecycle commands that update shared Git metadata from the source worktree.
 3. Use `TASK-RUN <name> -- <program> [args...]` for authorized host-side commands that need the task's environment. Use the returned Compose host ports for service connections. Configure long-running native services through [project setup](README.md#configuration) so the task can stop them.
 
@@ -23,7 +23,7 @@ Edit inside the verified Codex session launched by `TASK-SESSION` or `--session`
 - `TASK-SYNC <name>` brings in changes from the base. Inspect and resolve any Git conflicts in the verified task worktree. Use `TASK-PAUSE <name>` to stop services while retaining the workspace.
 - `TASK-FINISH <name>` validates and records the task revision. Review and stage changes first, and supply `--message` when committing. Invoke `TASK-MERGE <name>` only when the user requests integration.
 - Preview `TASK-CANCEL <name> --dry-run` and `TASK-CLEANUP --dry-run` before removing resources. Verify the task and review any ignored files reported by the cancel preview. Run cancellation from the source worktree. Use `--discard` only with authorization to discard uncommitted changes.
-- Run `TASK-INIT`, `TASK-SETUP`, or `TASK-DOCTOR` for initialization and diagnostics. Get approval before running `TASK-INIT --install` or `TASK-UPDATE --apply`, which invoke a system package manager.
+- Run `TASK-DOCTOR` for tooling and project diagnostics. If Worktrunk is missing, report the installation command. Get approval before running `TASK-UPDATE --apply` or any system package manager command.
 
 ## Companion skills
 

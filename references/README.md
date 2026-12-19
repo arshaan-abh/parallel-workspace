@@ -6,7 +6,7 @@ The main [parallel-workspace skill](../SKILL.md) loads these instructions on dem
 | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | [Worktrunk](upstream/worktrunk/SKILL.md)                                | Diagnose Worktrunk targeting, configuration, or shell integration. Start with `TASK-DOCTOR` for managed tasks. |
 | [Docker Compose Patterns](upstream/docker-compose-patterns/SKILL.md)    | Author or review a target project's Compose configuration when that project uses Docker.                       |
-| [Service setup](skills/parallel-workspace-service-setup/SKILL.md)       | Configure task-owned services, ports, and development data through `TASK-SETUP`.                               |
+| [Service setup](skills/parallel-workspace-service-setup/SKILL.md)       | Configure task-owned services, ports, and development data using repository settings.                          |
 | [Project verification](skills/parallel-workspace-verification/SKILL.md) | Verify task changes or browser behavior and run this repository's integration tests.                           |
 
 Use the upstream skills for their tool-specific reference material. Use Docker Compose Patterns for configuration design. Route any startup, shutdown, or removal of a managed Compose stack through `TASK-*`, including when the upstream guide offers lifecycle examples. Use the task commands to create, merge, and remove registered worktrees so the registry and resource ownership stay synchronized.
