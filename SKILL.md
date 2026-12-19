@@ -13,7 +13,7 @@ Edit inside the verified Codex session launched by `TASK-SESSION` or `--session`
 
 ## Starting work
 
-1. Run `TASK-START <name> --open` or `TASK-RESUME <name> --open` to open a separate VS Code window. If the result includes an editor error, use the returned worktree path to open it.
+1. Run `TASK-START <name> --open` or `TASK-RESUME <name> --open` to request a separate VS Code window. Report the request as such unless the window is confirmed. If the result includes `editorError`, report it and use the returned path to open the worktree. When the task can proceed without Compose services, add `--skip-compose`. This choice applies to the task and persists across resumes. `TASK-RESUME <name> --with-compose` restores the project's Compose behavior.
 2. Start the task's isolated Codex session with `TASK-SESSION <name>` in an interactive terminal. If the current session is outside that sandbox, hand the returned worktree path and launch command to the user before editing. The launcher checks the sandbox by attempting writes to the assigned worktree, task data, source checkout, and shared Git directory. If login is needed, use `TASK-SESSION <name> --login` for that task. Run lifecycle commands that update shared Git metadata from the source worktree.
 3. Use `TASK-RUN <name> -- <program> [args...]` for authorized host-side commands that need the task's environment. Use the returned Compose host ports for service connections. Configure long-running native services through [project setup](README.md#configuration) so the task can stop them.
 

@@ -135,8 +135,12 @@ export function prepareCompose(task: Task, save: () => void) {
   const model: Model = JSON.parse(run('docker', args, task.path, env))
   isolate(model, name)
   for (const [label, service] of Object.entries(model.services)) {
+    if (service.container_name) {
+      throw Error(
+        `Compose service ${label} sets a fixed container name. Remove container_name from the development Compose file or retry with TASK-RESUME ${task.name} --skip-compose.`,
+      )
+    }
     if (
-      service.container_name ||
       service.volumes_from?.length ||
       service.privileged ||
       service.devices?.length ||
@@ -146,9 +150,7 @@ export function prepareCompose(task: Task, save: () => void) {
         mode => mode === 'host' || mode?.startsWith('container:'),
       )
     ) {
-      throw Error(
-        `Compose service ${label} requests a fixed container name or shared host resources`,
-      )
+      throw Error(`Compose service ${label} requests shared host resources`)
     }
     for (const mount of service.volumes ?? []) {
       if (mount.type === 'bind' && (!mount.source || !localSource(mount.source, task.path))) {

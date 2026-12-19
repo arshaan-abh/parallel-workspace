@@ -12,7 +12,7 @@ import {
 import { createServer } from 'node:net'
 import { createServer as httpServer } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -44,6 +44,9 @@ type Result = {
   ports: Record<string, number>
   browserProfile: string
   error?: string
+  editor?: string
+  editorError?: string
+  composeSkipped?: boolean
   overlaps?: { task: string; files: string[] }[]
   compose?: { project: string; ports: Record<string, number> }
   cleaned?: boolean
@@ -185,8 +188,21 @@ test(
       )
     }
     const windows = process.platform === 'win32'
-    const editor = join(home, windows ? 'editor.cmd' : 'editor.sh')
+    const bin = join(home, 'editor-bin')
+    mkdirSync(bin, { recursive: true })
+    const editor = join(bin, windows ? 'code.cmd' : 'editor.sh')
     const launchLog = join(home, 'editor-args.txt')
+    const editorEnv: NodeJS.ProcessEnv = { ...env, PW_TEST_EDITOR_LOG: launchLog }
+    if (windows) {
+      // The launcher should use the CLI shim even when a sibling GUI executable exists.
+      writeFileSync(join(home, 'Code.exe'), '')
+      const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'Path'
+      editorEnv[pathKey] = [bin, process.env[pathKey]].join(delimiter)
+      editorEnv.ELECTRON_RUN_AS_NODE = '1'
+      delete editorEnv.PARALLEL_WORKSPACE_CODE
+    } else {
+      editorEnv.PARALLEL_WORKSPACE_CODE = editor
+    }
     const script = windows
       ? '@echo off\r\n> "%PW_TEST_EDITOR_LOG%" echo %1\r\n>> "%PW_TEST_EDITOR_LOG%" echo %2\r\n'
       : '#!/bin/sh\nprintf "%s\\n" "$@" > "$PW_TEST_EDITOR_LOG"\n'
@@ -194,21 +210,30 @@ test(
     const { stdout } = await exec(
       process.execPath,
       [join(installed, 'scripts', 'tasks.mts'), 'TASK-START', 'editor-smoke', '--open', '--json'],
-      {
-        cwd: source,
-        env: { ...env, PARALLEL_WORKSPACE_CODE: editor, PW_TEST_EDITOR_LOG: launchLog },
-      },
+      { cwd: source, env: editorEnv },
     )
     const task: Result = JSON.parse(stdout)
-    for (let attempt = 0; attempt < 30; attempt++) {
-      if (existsSync(launchLog) && readFileSync(launchLog, 'utf8').includes(task.path)) break
-      await delay(100)
-    }
+    assert.equal(task.editor, 'launch-requested')
     const argv = readFileSync(launchLog, 'utf8')
       .trim()
       .split(/\r?\n/)
       .map(arg => arg.replace(/^"|"$/g, ''))
     assert.deepEqual(argv, ['--new-window', task.path])
+    writeFileSync(
+      editor,
+      windows
+        ? '@echo off\r\n>&2 echo editor failed\r\nexit /b 17\r\n'
+        : '#!/bin/sh\necho editor failed >&2\nexit 17\n',
+    )
+    const failed = await exec(
+      process.execPath,
+      [join(installed, 'scripts', 'tasks.mts'), 'TASK-RESUME', 'editor-smoke', '--open', '--json'],
+      { cwd: source, env: { ...env, PARALLEL_WORKSPACE_CODE: editor } },
+    )
+    const failedTask: Result = JSON.parse(failed.stdout)
+    assert.equal(failedTask.state, 'active')
+    assert.equal(failedTask.editor, 'launch-failed')
+    assert.equal(failedTask.editorError, 'editor failed')
   },
 )
 
@@ -632,11 +657,36 @@ test(
     inspectEnvironment()
     await command(source, 'RESUME', 'one')
     inspectEnvironment()
+    const running = await command(source, 'STATUS', 'one')
+    const currentPort = running.compose?.ports['web:80/tcp']
+    assert.ok(currentPort)
+    const skipped = await command(source, 'RESUME', 'one', '--skip-compose')
+    assert.equal(skipped.composeSkipped, true)
+    assert.equal(skipped.compose, undefined)
+    await waitForPort(currentPort, false)
+    await waitForPort(secondPort, true)
+    assert.equal((await command(source, 'RESUME', 'one')).composeSkipped, true)
+    const restored = await command(source, 'RESUME', 'one', '--with-compose')
+    assert.ok(restored.compose)
+    assert.equal(restored.composeSkipped, undefined)
+    inspectEnvironment()
     await command(source, 'CANCEL', 'one')
     await command(source, 'CANCEL', 'two')
     assert.equal(readFileSync(join(source, 'compose.yaml'), 'utf8'), model)
     assert.equal(readFileSync(join(source, 'compose.override.yaml'), 'utf8'), override)
     for (const volume of volumes)
       execFileSync('docker', ['volume', 'inspect', volume], { stdio: 'pipe' })
+
+    writeFileSync(
+      join(source, 'compose.yaml'),
+      model.replace('image:', 'container_name: fixed-web\n    image:'),
+    )
+    git(source, 'add', 'compose.yaml')
+    git(source, 'commit', '-m', 'Set a fixed Compose container name')
+    const ui = await command(source, 'START', 'ui', '--skip-compose')
+    assert.equal(ui.composeSkipped, true)
+    assert.equal(ui.compose, undefined)
+    await assert.rejects(command(source, 'START', 'backend'), /sets a fixed container name/)
+    assert.equal((await command(source, 'RESUME', 'backend', '--skip-compose')).state, 'active')
   },
 )

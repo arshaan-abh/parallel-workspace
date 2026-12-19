@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { compose, composeFiles, prepareCompose } from './compose.mts'
 import { startServices, stopServices } from './services.mts'
@@ -38,11 +38,15 @@ const actions = {
   INIT: { flags: ['install'], usage: 'Initialize the registry and check tools' },
   SETUP: { flags: ['base'], usage: 'Detect the project stack and initialize local configuration' },
   START: {
-    flags: ['base', 'open', 'session'],
+    flags: ['base', 'open', 'session', 'skip-compose'],
     name: true,
     usage: 'Create an isolated task worktree',
   },
-  RESUME: { flags: ['open', 'session'], name: true, usage: 'Restore an existing task' },
+  RESUME: {
+    flags: ['open', 'session', 'skip-compose', 'with-compose'],
+    name: true,
+    usage: 'Restore an existing task',
+  },
   LIST: { flags: [], usage: 'List tasks across projects' },
   STATUS: {
     flags: [],
@@ -101,6 +105,8 @@ const options = {
   base: { type: 'string' },
   open: { type: 'boolean' },
   session: { type: 'boolean' },
+  'skip-compose': { type: 'boolean' },
+  'with-compose': { type: 'boolean' },
   check: { type: 'boolean' },
   login: { type: 'boolean' },
   wait: { type: 'boolean' },
@@ -164,9 +170,11 @@ function taskState(task: Task) {
     revision: task.finished,
     ports: task.ports,
     browserProfile: join(task.dir, 'browser'),
-    compose: task.compose
-      ? { project: composeProjectName(task), ports: task.compose.ports }
-      : undefined,
+    composeSkipped: task.skipCompose,
+    compose:
+      !task.skipCompose && task.compose
+        ? { project: composeProjectName(task), ports: task.compose.ports }
+        : undefined,
     error: task.error,
   }
 }
@@ -236,19 +244,21 @@ function ensureManaged(task: Task) {
 
 async function stop(task: Task, action: 'stop' | 'down' = 'stop') {
   await stopServices(task)
-  await compose(task, action)
+  if (!task.skipCompose || action === 'down') await compose(task, action)
 }
 
 async function start(task: Task, registry: Registry, save: () => void) {
   const cfg = config(task.project)
   const allocate = portAllocator(registry, cfg.portRange)
-  if (!task.compose && cfg.compose !== false) prepareCompose(task, save)
-  await compose(task, 'up')
-  if (task.compose) save()
+  if (!task.skipCompose) {
+    if (!task.compose && cfg.compose !== false) prepareCompose(task, save)
+    await compose(task, 'up')
+    if (task.compose) save()
+  }
   await startServices(task, cfg.services ?? [], allocate, save)
 }
 
-async function activate(task: Task, registry: Registry, save: () => void) {
+async function activate(task: Task, registry: Registry, save: () => void, skipCompose?: boolean) {
   if (task.state === 'merged' || task.state === 'canceling') {
     throw Error(`Task ${task.name} is ${task.state}`)
   }
@@ -277,6 +287,16 @@ async function activate(task: Task, registry: Registry, save: () => void) {
     }
   }
   verify(task)
+  if (skipCompose !== undefined && skipCompose !== Boolean(task.skipCompose)) {
+    await stopServices(task)
+    if (skipCompose) {
+      await compose(task, 'stop')
+      task.skipCompose = true
+    } else {
+      delete task.skipCompose
+    }
+    save()
+  }
   mkdirSync(join(task.dir, 'browser'), { recursive: true })
   if (!task.installed) {
     const install = cfg.install ?? stack(task.path).install
@@ -291,17 +311,14 @@ async function activate(task: Task, registry: Registry, save: () => void) {
   save()
 }
 
-async function launchEditor(task: Task) {
-  let command = process.env.PARALLEL_WORKSPACE_CODE || 'code'
-  if (windows && command === 'code') {
-    const candidates =
-      capture('where.exe', ['code.cmd'], task.path).stdout?.trim().split(/\r?\n/) ?? []
-    const executable = candidates
-      .map(path => resolve(dirname(path), '..', 'Code.exe'))
-      .find(existsSync)
-    command = executable ?? 'code.cmd'
-  }
-  await launch([command, '--new-window', task.path], task.path, envFor(task))
+function launchEditor(task: Task) {
+  const command = process.env.PARALLEL_WORKSPACE_CODE || 'code'
+  run(
+    windows && command === 'code' ? 'code.cmd' : command,
+    ['--new-window', task.path],
+    task.path,
+    envFor(task),
+  )
 }
 
 function toolReport() {
@@ -398,6 +415,8 @@ async function main() {
     throw Error(`Invalid arguments for ${raw}`)
   if (name) requireName(name)
   if (values.check && values.login) throw Error('Choose either --check or --login')
+  if (values['skip-compose'] && values['with-compose'])
+    throw Error('Choose either --skip-compose or --with-compose')
   if (json && (values.session || (action === 'SESSION' && !values.check)))
     throw Error('Interactive Codex sessions require terminal output')
 
@@ -532,6 +551,7 @@ async function main() {
         dir,
         ports,
         state: 'starting',
+        skipCompose: values['skip-compose'],
       }
       registry.tasks.push(task)
       save()
@@ -554,7 +574,8 @@ async function main() {
     }
     try {
       if (action === 'RESUME') {
-        await activate(task, registry, save)
+        const skipCompose = values['with-compose'] ? false : values['skip-compose']
+        await activate(task, registry, save, skipCompose)
         return task
       }
       if (action === 'CANCEL') {
@@ -736,16 +757,20 @@ async function main() {
   })
   if (action === 'START' || action === 'RESUME') {
     const task = result as Task
+    let editor: 'launch-requested' | 'launch-failed' | undefined
     let editorError: string | undefined
     if (values.open) {
       try {
-        await launchEditor(task)
+        launchEditor(task)
+        editor = 'launch-requested'
       } catch (error) {
-        editorError = String(error)
+        editor = 'launch-failed'
+        editorError = error instanceof Error ? error.message : String(error)
+        if (values.session) console.error(`VS Code launch failed. ${editorError}`)
       }
     }
     if (values.session) await taskSession(task, 'open')
-    return { ...taskState(task), editorError }
+    return { ...taskState(task), editor, editorError }
   }
   return result
 }

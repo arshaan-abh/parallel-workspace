@@ -40,6 +40,7 @@ export type Task = {
   installed?: boolean
   finished?: string
   error?: string
+  skipCompose?: boolean
   compose?: { ports: Record<string, number>; context: string; storage?: string }
   supervisor?: { port?: number; token: string }
 }
@@ -322,7 +323,9 @@ export function envFor(task: Task): NodeJS.ProcessEnv {
       PARALLEL_WORKSPACE_ROOT: task.path,
       PARALLEL_WORKSPACE_DATA: task.dir,
       PARALLEL_WORKSPACE_BROWSER_PROFILE: join(task.dir, 'browser'),
-      PARALLEL_WORKSPACE_COMPOSE_PORTS: JSON.stringify(task.compose?.ports ?? {}),
+      PARALLEL_WORKSPACE_COMPOSE_PORTS: JSON.stringify(
+        task.skipCompose ? {} : (task.compose?.ports ?? {}),
+      ),
       COMPOSE_PROJECT_NAME: composeProjectName(task),
     },
   )
