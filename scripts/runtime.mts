@@ -41,7 +41,7 @@ export type Task = {
   finished?: string
   error?: string
   compose?: { ports: Record<string, number>; context: string; storage?: string }
-  supervisor?: { port: number; token: string }
+  supervisor?: { port?: number; token: string }
 }
 export type Registry = { version: 1; tasks: Task[] }
 
@@ -52,7 +52,12 @@ export const windows = process.platform === 'win32'
 const own = (value: object, key: string) => Object.hasOwn(value, key)
 
 export function read<T>(path: string, fallback: T): T {
-  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as T) : fallback
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as T
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fallback
+    throw error
+  }
 }
 
 export function write(path: string, value: unknown) {

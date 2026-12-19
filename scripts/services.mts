@@ -13,6 +13,7 @@ import type { Socket } from 'node:net'
 
 type Settings = { task: Task; commands: Service[] }
 const manifest = (task: Task) => join(task.dir, 'services.json')
+const endpoint = (task: Task, token: string) => join(task.dir, `services-${token}.port`)
 
 async function request(
   task: Task,
@@ -20,7 +21,10 @@ async function request(
   retry = true,
 ): Promise<string | undefined> {
   if (!task.supervisor) return
-  const { port, token } = task.supervisor
+  const { token } = task.supervisor
+  // Older tasks recorded the supervisor's fixed port directly in the registry.
+  const port = task.supervisor.port ?? read<number | null>(endpoint(task, token), null)
+  if (!port) return
   try {
     const response = await fetch(`http://127.0.0.1:${port}/_parallel_workspace`, {
       method,
@@ -100,22 +104,13 @@ async function startOnce(
   save: () => void,
 ) {
   if (!commands.length) return
-  if (!task.supervisor) {
-    task.supervisor = { port: await allocate(), token: randomUUID() }
-    save()
-  }
   let state = await request(task, 'GET')
-  if (state === 'failed') {
+  if (!state || state === 'failed' || state === 'foreign') {
     await stopServices(task)
     state = undefined
-  }
-  if (state === 'foreign') {
-    task.supervisor = { port: await allocate(), token: randomUUID() }
-    save()
-    state = undefined
-  }
-  if (!state) {
     await refreshPorts(task, fixedPorts(task, commands), allocate, save)
+    task.supervisor = { token: randomUUID() }
+    save()
     write(manifest(task), { task, commands })
     const log = openSync(join(task.dir, 'services.log'), 'a', 0o600)
     try {
@@ -141,9 +136,7 @@ async function startOnce(
       save()
       return
     }
-    if (status === 'failed') break
-    if (status === 'foreign')
-      throw Error(`Another process claimed port ${task.supervisor.port}. Retry TASK-RESUME.`)
+    if (status === 'failed' || status === 'foreign') break
     await delay(100)
   }
   throw Error(`Task services failed to start. See ${join(task.dir, 'services.log')}`)
@@ -151,18 +144,25 @@ async function startOnce(
 
 export async function stopServices(task: Task) {
   if (!task.supervisor) return
+  const file = endpoint(task, task.supervisor.token)
   // Revoke an interrupted startup before looking for the worker. A worker that
   // has yet to bind its listener checks the manifest again before starting children.
   rmSync(manifest(task), { force: true })
   const state = await request(task, 'GET')
-  if (!state || state === 'foreign') return
+  if (!state || state === 'foreign') {
+    rmSync(file, { force: true })
+    return
+  }
   const response = await request(task, 'POST')
   if (response !== undefined && !['stopped', 'foreign'].includes(response)) {
     throw Error('Could not confirm task service shutdown')
   }
   for (let attempt = 0; attempt < 20; attempt++) {
     const status = await request(task, 'GET')
-    if (!status || status === 'foreign') return
+    if (!status || status === 'foreign') {
+      rmSync(file, { force: true })
+      return
+    }
     await delay(50)
   }
   throw Error('Task service supervisor is still running')
@@ -225,7 +225,7 @@ async function supervise(path: string) {
   const supervisor = settings?.task.supervisor
   if (!settings || !supervisor) return
   const { task, commands } = settings
-  const { port, token } = supervisor
+  const { token } = supervisor
   verify(task)
   const children: ChildProcess[] = []
   const resources: (() => void)[] = []
@@ -286,12 +286,18 @@ async function supervise(path: string) {
       res.end(state)
     }
   })
-  await new Promise<void>((success, failure) => {
+  const port = await new Promise<number>((success, failure) => {
     server.once('error', failure)
-    server.listen(port, '127.0.0.1', success)
+    server.listen({ port: 0, host: '127.0.0.1', exclusive: true }, () => {
+      const address = server.address()
+      if (address && typeof address === 'object') success(address.port)
+      else failure(Error('The service supervisor did not bind a TCP port'))
+    })
   })
+  write(endpoint(task, token), port)
   if (read<Settings | null>(path, null)?.task.supervisor?.token !== token) {
     server.close()
+    rmSync(endpoint(task, token), { force: true })
     return
   }
   const close = () =>

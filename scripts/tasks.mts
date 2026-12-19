@@ -354,7 +354,7 @@ async function diagnose(registry: Registry) {
     const ports = [
       ...Object.values(task.ports),
       ...Object.values(task.compose?.ports ?? {}),
-      ...(task.supervisor ? [task.supervisor.port] : []),
+      ...(task.supervisor?.port ? [task.supervisor.port] : []),
     ]
     for (const port of ports) {
       const owner = owners.get(port)
@@ -611,9 +611,34 @@ async function main() {
         requireClean(task.path)
         let revision = baseRef(task.path, task.base)
         if (values.fetch) {
-          const remote = git(task.path, 'config', '--get', `branch.${task.base}.remote`)
+          const remote = probeGit(
+            task.path,
+            'config',
+            '--get',
+            `branch.${task.base}.remote`,
+          ).stdout?.trim()
+          const merge = probeGit(
+            task.path,
+            'config',
+            '--get',
+            `branch.${task.base}.merge`,
+          ).stdout?.trim()
+          if (!remote || !merge)
+            throw Error(
+              `Base branch ${task.base} has no configured upstream. Configure its upstream or retry TASK-SYNC without --fetch.`,
+            )
           git(task.path, 'fetch', '--', remote)
-          revision = git(task.path, 'rev-parse', '--symbolic-full-name', `${task.base}@{upstream}`)
+          const upstream = probeGit(
+            task.path,
+            'rev-parse',
+            '--symbolic-full-name',
+            `${task.base}@{upstream}`,
+          )
+          if (upstream.status !== 0 || !upstream.stdout.trim())
+            throw Error(
+              `Could not resolve the configured upstream for base branch ${task.base} after fetching ${remote}.`,
+            )
+          revision = upstream.stdout.trim()
         }
         if (task.state === 'finished') task.state = 'paused'
         delete task.finished

@@ -299,6 +299,46 @@ test(
 )
 
 test(
+  'sync fetches the configured upstream and reports when it was unset',
+  { skip: !wtAvailable },
+  async t => {
+    const { source, home, command } = fixture(t)
+    const remote = join(home, 'upstream.git')
+    const publisher = join(home, 'publisher')
+    mkdirSync(home)
+    git(source, 'init', '--bare', '-b', 'main', remote)
+    git(source, 'remote', 'add', 'fixture', remote)
+    git(source, 'push', '--set-upstream', 'fixture', 'main')
+    const before = git(source, 'rev-parse', 'HEAD')
+    const task = await command(source, 'START', 'upstream')
+    git(source, 'clone', remote, publisher)
+    writeFileSync(join(publisher, 'shared.txt'), 'from upstream\n')
+    git(
+      publisher,
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.org',
+      'commit',
+      '-am',
+      'Upstream change',
+    )
+    git(publisher, 'push')
+    await command(source, 'SYNC', task.name, '--fetch')
+    const upstream = git(publisher, 'rev-parse', 'HEAD')
+    assert.equal(git(task.path, 'rev-parse', 'HEAD'), upstream)
+    git(source, 'branch', '--unset-upstream', 'main')
+    await assert.rejects(
+      command(source, 'SYNC', task.name, '--fetch'),
+      /Base branch main has no configured upstream/,
+    )
+    assert.equal((await command(source, 'STATUS', task.name)).state, 'active')
+    assert.equal(git(task.path, 'rev-parse', 'HEAD'), upstream)
+    assert.equal(git(source, 'rev-parse', 'HEAD'), before)
+  },
+)
+
+test(
   'a failed bootstrap can resume and orphan cleanup releases only missing worktrees',
   { skip: !wtAvailable },
   async t => {
@@ -358,11 +398,14 @@ test(
     )
     git(source, 'add', '.')
     git(source, 'commit', '-m', 'Add managed HTTP service')
-    configure({ services: [{ command: ['node', 'server.mjs'], port: 'PORT', mode: 'dynamic' }] })
-    const dynamic = await command(source, 'START', 'dynamic')
-    assert.ok(dynamic.ports.PORT > 0)
-    assert.equal(await (await fetch(`http://127.0.0.1:${dynamic.ports.PORT}`)).text(), 'dynamic')
-
+    const occupied = createServer()
+    await new Promise<void>(success => occupied.listen(0, '127.0.0.1', success))
+    const address = occupied.address()
+    assert.ok(address && typeof address === 'object')
+    configure({
+      portRange: [address.port, address.port],
+      services: [{ command: ['node', 'server.mjs'], port: 'PORT', mode: 'dynamic' }],
+    })
     const otherHome = join(env.PARALLEL_WORKSPACE_HOME, 'another-registry')
     const otherEnv = { ...env, PARALLEL_WORKSPACE_HOME: otherHome }
     const other = async (action: string) => {
@@ -372,11 +415,30 @@ test(
       })
       return JSON.parse(stdout) as Result
     }
-    const independent = await other('START')
     try {
+      // Neither registry has a free configured port. Both listeners and their
+      // supervisors must get their ports directly from the OS.
+      const [first, second] = await Promise.allSettled([
+        command(source, 'START', 'dynamic'),
+        other('START'),
+      ])
+      if (first.status === 'rejected') throw first.reason
+      if (second.status === 'rejected') throw second.reason
+      const { value: dynamic } = first
+      const { value: independent } = second
+      assert.ok(dynamic.ports.PORT > 0)
       assert.notEqual(independent.ports.PORT, dynamic.ports.PORT)
+      assert.equal(await (await fetch(`http://127.0.0.1:${dynamic.ports.PORT}`)).text(), 'dynamic')
+      assert.equal(
+        await (await fetch(`http://127.0.0.1:${independent.ports.PORT}`)).text(),
+        'other',
+      )
     } finally {
-      await other('CANCEL')
+      occupied.close()
+      if (existsSync(join(otherHome, 'registry.json'))) {
+        const registry = JSON.parse(readFileSync(join(otherHome, 'registry.json'), 'utf8'))
+        if (registry.tasks.length) await other('CANCEL')
+      }
     }
 
     configure({ services: [{ command: ['node', 'server.mjs'], port: 'PORT', mode: 'fixed' }] })
@@ -514,6 +576,9 @@ test(
       'services:\n  web:\n    image: nginx:alpine\n    ports: ["8080:80"]\n' +
       '    volumes: ["data:/usr/share/nginx/html"]\nvolumes:\n  data:\n    name: shared-name\n'
     writeFileSync(join(source, 'compose.yaml'), model)
+    const override =
+      'services:\n  web:\n    environment:\n      OVERRIDE: "$$fixture"\n      DOUBLE: "$$$$literal"\n'
+    writeFileSync(join(source, 'compose.override.yaml'), override)
     git(source, 'add', '.')
     git(source, 'commit', '-m', 'Add Compose stack')
     const volumes = new Set<string>()
@@ -533,12 +598,44 @@ test(
     assert.notEqual(firstPort, 8080)
     await waitForPort(firstPort, true)
     await waitForPort(secondPort, true)
+    const inspectEnvironment = () => {
+      const container = execFileSync(
+        'docker',
+        ['ps', '-q', '--filter', `label=com.docker.compose.project=${first.compose?.project}`],
+        { encoding: 'utf8' },
+      ).trim()
+      assert.ok(container)
+      assert.equal(
+        execFileSync('docker', ['exec', container, 'printenv', 'OVERRIDE', 'DOUBLE'], {
+          encoding: 'utf8',
+        })
+          .trim()
+          .split(/\r?\n/)
+          .join('\n'),
+        '$fixture\n$$literal',
+      )
+    }
+    inspectEnvironment()
     await command(source, 'PAUSE', 'one')
     await waitForPort(firstPort, false)
     await waitForPort(secondPort, true)
+    const snapshot = join(first.data, 'compose.json')
+    const legacy = JSON.parse(readFileSync(snapshot, 'utf8'))
+    delete legacy['x-parallel-workspace-snapshot']
+    writeFileSync(
+      snapshot,
+      JSON.stringify(legacy, (_key, value) =>
+        typeof value === 'string' ? value.replaceAll('$', () => '$$') : value,
+      ),
+    )
+    await command(source, 'RESUME', 'one')
+    inspectEnvironment()
+    await command(source, 'RESUME', 'one')
+    inspectEnvironment()
     await command(source, 'CANCEL', 'one')
     await command(source, 'CANCEL', 'two')
     assert.equal(readFileSync(join(source, 'compose.yaml'), 'utf8'), model)
+    assert.equal(readFileSync(join(source, 'compose.override.yaml'), 'utf8'), override)
     for (const volume of volumes)
       execFileSync('docker', ['volume', 'inspect', volume], { stdio: 'pipe' })
   },

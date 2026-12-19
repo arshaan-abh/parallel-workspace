@@ -34,6 +34,7 @@ type Service = {
   provider?: object
 }
 type Model = {
+  'x-parallel-workspace-snapshot'?: 2
   name: string
   services: Record<string, Service>
   volumes?: Record<string, Resource>
@@ -166,13 +167,9 @@ export function prepareCompose(task: Task, save: () => void) {
       binding.host_ip ??= '127.0.0.1'
     }
   }
-  // Compose's second parse reads the already interpolated model. Preserve literal dollar signs.
-  const escaped = JSON.parse(
-    JSON.stringify(model, (_key, value) =>
-      typeof value === 'string' ? value.replaceAll('$', () => '$$') : value,
-    ),
-  )
-  write(join(task.dir, 'compose.json'), escaped)
+  // Compose config already escapes literal dollars for a second parse.
+  model['x-parallel-workspace-snapshot'] = 2
+  write(join(task.dir, 'compose.json'), model)
   task.compose = { context, ports: {}, storage: engine.stdout.trim() }
   save()
 }
@@ -221,11 +218,20 @@ export async function compose(task: Task, action: 'up' | 'stop' | 'down') {
     )
   }
   if (action === 'up') {
-    // Older registry entries have snapshots with preassigned host ports.
-    const snapshot = read<Model | null>(file, null)
+    let snapshot = read<Model | null>(file, null)
     if (snapshot) {
+      const legacy = snapshot['x-parallel-workspace-snapshot'] !== 2
+      if (legacy) {
+        // Undo the extra escaping applied by older task runners.
+        snapshot = JSON.parse(
+          JSON.stringify(snapshot, (_key, value) =>
+            typeof value === 'string' ? value.replaceAll('$$', () => '$') : value,
+          ),
+        ) as Model
+        snapshot['x-parallel-workspace-snapshot'] = 2
+      }
       const bindings = Object.values(snapshot.services).flatMap(service => service.ports ?? [])
-      if (bindings.some(binding => binding.published !== undefined)) {
+      if (legacy || bindings.some(binding => binding.published !== undefined)) {
         for (const binding of bindings) delete binding.published
         write(file, snapshot)
       }
