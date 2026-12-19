@@ -5,7 +5,6 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { compose, composeFiles, prepareCompose } from './compose.mts'
 import { startServices, stopServices } from './services.mts'
-import { taskSession } from './session.mts'
 import {
   capture,
   composeProjectName,
@@ -36,12 +35,12 @@ import type { Command, Registry, Task } from './runtime.mts'
 
 const actions = {
   START: {
-    flags: ['base', 'open', 'session', 'skip-compose'],
+    flags: ['base', 'open', 'skip-compose'],
     name: true,
     usage: 'Create an isolated task worktree',
   },
   RESUME: {
-    flags: ['open', 'session', 'skip-compose', 'with-compose'],
+    flags: ['open', 'skip-compose', 'with-compose'],
     name: true,
     usage: 'Restore an existing task',
   },
@@ -79,11 +78,6 @@ const actions = {
     name: true,
     usage: 'Verify the current Git worktree and branch before editing',
   },
-  SESSION: {
-    flags: ['check', 'login'],
-    name: true,
-    usage: 'Start a Codex session with a verified sandbox',
-  },
   RUN: {
     flags: [],
     name: true,
@@ -102,11 +96,8 @@ const options = {
   json: { type: 'boolean' },
   base: { type: 'string' },
   open: { type: 'boolean' },
-  session: { type: 'boolean' },
   'skip-compose': { type: 'boolean' },
   'with-compose': { type: 'boolean' },
-  check: { type: 'boolean' },
-  login: { type: 'boolean' },
   wait: { type: 'boolean' },
   fetch: { type: 'boolean' },
   message: { type: 'string' },
@@ -336,7 +327,6 @@ function toolReport() {
     git: version('git', '--version'),
     worktrunk: worktrunkVersion,
     vscode: process.env.PARALLEL_WORKSPACE_CODE ?? editor,
-    codex: version(process.env.PARALLEL_WORKSPACE_CODEX || 'codex', '--version'),
     compose: version('docker', 'compose', 'version'),
     dockerEngine: version('docker', 'info', '--format', '{{.ServerVersion}}'),
   }
@@ -419,23 +409,16 @@ async function main() {
   )
     throw Error(`Invalid arguments for ${raw}`)
   if (name) requireName(name)
-  if (values.check && values.login) throw Error('Choose either --check or --login')
   if (values['skip-compose'] && values['with-compose'])
     throw Error('Choose either --skip-compose or --with-compose')
-  if (json && (values.session || (action === 'SESSION' && !values.check)))
-    throw Error('Interactive Codex sessions require terminal output')
 
-  if (action === 'RUN' || action === 'BROWSER' || action === 'SESSION') {
+  if (action === 'RUN' || action === 'BROWSER') {
     const task = await locked(async registry => {
       const task = select(registry, name)
-      verify(task, action === 'SESSION' ? task.path : cwd)
+      verify(task, cwd)
       if (task.state !== 'active') throw Error('Resume the task before running commands')
       return task
     })
-    if (action === 'SESSION') {
-      await taskSession(task, values.check ? 'check' : values.login ? 'login' : 'open')
-      return values.check ? { path: task.path, sandboxVerified: true } : undefined
-    }
     if (action === 'RUN') {
       await execute(command as Command, cwd, envFor(task), !json)
       return json ? { exitCode: 0 } : undefined
@@ -749,10 +732,8 @@ async function main() {
       } catch (error) {
         editor = 'launch-failed'
         editorError = error instanceof Error ? error.message : String(error)
-        if (values.session) console.error(`VS Code launch failed. ${editorError}`)
       }
     }
-    if (values.session) await taskSession(task, 'open')
     return { ...taskState(task), editor, editorError }
   }
   return result

@@ -12,7 +12,7 @@ import {
 } from 'node:fs'
 import { createServer } from 'node:net'
 import { createServer as httpServer } from 'node:http'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
@@ -53,8 +53,8 @@ type Result = {
   cleaned?: boolean
 }
 
-function fixture(t: TestContext, parent = tmpdir()) {
-  const root = mkdtempSync(join(parent, 'parallel workspace test-'))
+function fixture(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'parallel workspace test-'))
   const source = join(root, 'project')
   const home = join(root, 'registry')
   mkdirSync(source)
@@ -200,7 +200,7 @@ test(
           'add',
           packageRoot,
           '--agent',
-          'codex',
+          'claude-code',
           '--skill',
           'parallel-workspace',
           '--copy',
@@ -212,7 +212,7 @@ test(
           DISABLE_TELEMETRY: '1',
         },
       )
-      const discovered = [join(source, '.agents', 'skills'), join(source, '.codex', 'skills')]
+      const discovered = [join(source, '.agents', 'skills'), join(source, '.claude', 'skills')]
         .map(root => join(root, 'parallel-workspace'))
         .find(root => existsSync(join(root, 'scripts', 'tasks.mts')))
       assert.ok(discovered, 'Skills CLI should install the skill and its scripts')
@@ -302,6 +302,7 @@ test(
     assert.notEqual(first.browserProfile, second.browserProfile)
     assert.equal(git(source, 'branch', '--show-current'), 'main')
     await assert.rejects(command(source, 'CHECK', 'one'), /Expected task/)
+    await assert.rejects(command(second.path, 'CHECK', 'one'), /Expected task/)
     await command(first.path, 'CHECK', 'one')
     writeFileSync(join(first.path, 'shared.txt'), 'task one\n')
     writeFileSync(join(second.path, 'shared.txt'), 'task two\n')
@@ -532,25 +533,6 @@ test(
     await waitForPort(proxy.ports.PORT, false)
     const resumed = await command(source, 'RESUME', 'proxy')
     assert.equal(resumed.ports.PORT, proxy.ports.PORT)
-  },
-)
-
-test(
-  'the installed Codex sandbox permits task writes and denies writes to the source',
-  {
-    skip: !wtAvailable || !process.env.PARALLEL_WORKSPACE_TEST_CODEX,
-  },
-  async t => {
-    const { source, command } = fixture(t, homedir())
-    const task = await command(source, 'START', 'sandbox')
-    const result = await command<{ path: string; sandboxVerified: boolean }>(
-      source,
-      'SESSION',
-      'sandbox',
-      '--check',
-    )
-    assert.equal(result.path, task.path)
-    assert.equal(result.sandboxVerified, true)
   },
 )
 

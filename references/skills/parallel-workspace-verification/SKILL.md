@@ -5,7 +5,7 @@ description: Verify changes in an isolated parallel-workspace task, exercise a b
 
 # Project verification
 
-Use the assigned worktree and the target project's test instructions. Select checks that exercise the changed behavior and the workflows it touches. Run checks in the sandboxed task session when possible. For an authorized check that needs host access, use `TASK-RUN <name> -- <program> [args...]` from the assigned worktree in the host terminal. Review unfamiliar checks before running them with host permissions. Keep task lifecycle operations in `TASK-*`. `TASK-FINISH` and `TASK-MERGE` use the configured validation independently of this checklist.
+Run `TASK-CHECK <name>` from the assigned worktree and follow the target project's test instructions. Select checks that exercise the changed behavior and the workflows it touches. Use `TASK-RUN <name> -- <program> [args...]` when a check needs the task environment. Review unfamiliar checks before running them with host permissions. Keep task lifecycle operations in `TASK-*`. `TASK-FINISH` and `TASK-MERGE` use the configured validation independently of this checklist.
 
 ## Browser checks
 

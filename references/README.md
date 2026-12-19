@@ -11,8 +11,6 @@ The main [parallel-workspace skill](../SKILL.md) loads these instructions on dem
 
 Use the upstream skills for their tool-specific reference material. Use Docker Compose Patterns for configuration design. Route any startup, shutdown, or removal of a managed Compose stack through `TASK-*`, including when the upstream guide offers lifecycle examples. Use the task commands to create, merge, and remove registered worktrees so the registry and resource ownership stay synchronized.
 
-For Codex sandbox configuration or permissions questions, use the built-in `$openai-docs` skill when available or consult the [Codex sandbox guide](https://developers.openai.com/codex/sandboxing).
-
 ## Upstream versions
 
 - Worktrunk is copied from `skills/worktrunk` at release `v0.85.1`, the version pinned in this project's CI. Both upstream license notices are included with the copy. [Pinned source](https://github.com/max-sixty/worktrunk/tree/d275e5624e9d987f75f9f070cbc7e4ecda4bf561/skills/worktrunk)

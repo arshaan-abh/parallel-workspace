@@ -1,70 +1,66 @@
 # parallel-workspace
 
-A Codex skill for running tasks concurrently in separate Git worktrees. Each task gets a branch, reserved ports, a data directory, and a Chromium profile. Worktrunk creates and removes the worktrees. The skill's lifecycle commands provision dependencies and services and keep their ownership in a shared local registry.
+A skill for running agents concurrently in separate Git worktrees. Each task gets a branch, reserved ports, a data directory, and a Chromium profile. Worktrunk creates and removes the worktrees. The skill's lifecycle commands provision dependencies and services and keep their ownership in a shared local registry.
 
 ## Quick start
 
 Use Node.js 24 or later, Git 2.43 or later, and [Worktrunk 0.85.1](https://github.com/max-sixty/worktrunk/releases/tag/v0.85.1) or a compatible release. Windows installations can use `git-wt.exe` to avoid the Windows Terminal alias. VS Code is used by `--open`. Docker Compose is detected when a project has a Compose file and a local Docker engine is available.
 
-Install the skill through Skills CLI using the path to this checkout.
+From your project's root, install the skill through Skills CLI and select the agent you use.
 
 ```text
-npx skills add <path-to-parallel-workspace> -a codex --skill parallel-workspace -g
+npx skills add arshaan-abh/parallel-workspace --skill parallel-workspace
 ```
 
-In a Codex session for the project, invoke the skill to provision the workspace. Start the sandboxed session with `TASK-SESSION <name>` from an interactive terminal in the new window. A terminal user can also pass `--session` to `TASK-START` or `TASK-RESUME`.
+Ask your agent to provision the workspace.
 
 ```text
-$parallel-workspace TASK-START redesign-dashboard
+Use parallel-workspace to run TASK-START redesign-dashboard.
 
 Redesign the dashboard.
 ```
 
 `TASK-START` initializes the local registry as needed and uses the project's settings and detected defaults. If Worktrunk is missing, the error shows an install command. `TASK-DOCTOR` can report prerequisites and project settings at any time.
 
-You can invoke the same commands directly from your project.
+You can also provision the task from your project's terminal.
 
 ```text
-node "<skill directory>/scripts/tasks.mts" TASK-START redesign-dashboard --open
-node "<skill directory>/scripts/tasks.mts" TASK-SESSION redesign-dashboard
+node "<skill directory>/scripts/tasks.mts" TASK-START redesign-dashboard
 ```
 
-### Sandboxed sessions
+Point your agent at the returned `path`. From that directory, have the agent run `TASK-CHECK redesign-dashboard` before editing. When running commands directly, keep using the full path to the skill's script from the source project.
 
-`TASK-SESSION` requires a Codex CLI with named permissions profiles and a working OS sandbox. On Windows it uses the elevated backend. Set `PARALLEL_WORKSPACE_CODEX` to an absolute executable path when the default command is unavailable.
-
-The launcher verifies the branch and checks that Codex can write to the worktree and its separate `session-data` directory. It also checks that writes to the source checkout, shared Git directory, and task control directory are denied. A failed check blocks launch. Use `TASK-SESSION <name> --check` to test the boundary without launching an interactive session.
-
-Each task has a dedicated Codex home. Run `TASK-SESSION <name> --login` if authentication is needed. Keep `TASK-FINISH`, `TASK-MERGE`, and other operations that update shared Git metadata in the source terminal. Opening a VS Code window with `--open` gives you a place to run this terminal workflow.
+```text
+node "<skill directory>/scripts/tasks.mts" TASK-CHECK redesign-dashboard
+```
 
 With `--open`, `editor: launch-requested` means the VS Code CLI accepted the request. If it fails, `editorError` shows the CLI error and the returned worktree path is available for opening manually.
 
 ### Host execution and cleanup
 
-Use the verified session launched by `TASK-SESSION` or `--session` for agent edits. In a host terminal, `TASK-RUN` and lifecycle operations that install dependencies, start services, or run validation use the caller's permissions. The worktree check verifies the command's location. Review unfamiliar project scripts and Compose configuration before invoking host-side actions that use them. Use these actions only with trusted repositories.
+Worktrees separate task checkouts and branches. `TASK-CHECK` verifies the active worktree and branch at the time of the check. Filesystem write restrictions depend on the agent's own sandbox or host permissions. `TASK-RUN` and lifecycle operations that install dependencies, start services, or run validation use the caller's permissions. Review unfamiliar project scripts and Compose configuration before invoking host-side actions that use them. Use these actions only with trusted repositories.
 
 Use `TASK-PAUSE` to stop a task's services. Preview removal with `TASK-CANCEL --dry-run` or `TASK-CLEANUP --dry-run`, then use the corresponding task command for authorized removal. These commands scope cleanup to the managed task and preserve named Compose volumes. Review ignored worktree files in the cancel preview because they are removed with the worktree.
 
 ## Commands
 
-| Command                                                                     | Behavior                                                                                                                                                                         |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TASK-START <name> [--base <branch>] [--open] [--session] [--skip-compose]` | Create a worktree and branch, install dependencies, and start services. The primary worktree's branch is the default base.                                                       |
-| `TASK-RESUME <name> [--open] [--session] [--skip-compose\|--with-compose]`  | Continue an interrupted setup or reactivate an existing workspace.                                                                                                               |
-| `TASK-LIST`                                                                 | List tasks across all repositories in this registry.                                                                                                                             |
-| `TASK-STATUS [name]`                                                        | Show task resources and file overlap. In the source worktree, omitting the name lists the repository's tasks.                                                                    |
-| `TASK-CHECK <name>`                                                         | Verify the worktree and checked-out branch.                                                                                                                                      |
-| `TASK-SESSION <name> [--check\|--login]`                                    | Launch an isolated Codex session, verify the sandbox, or authenticate in the task's Codex home.                                                                                  |
-| `TASK-RUN <name> -- <program> [args...]`                                    | Run a foreground command with the task environment from the verified worktree.                                                                                                   |
-| `TASK-BROWSER <name> [--wait] -- <chromium-executable> [args...]`           | Open Chromium, Chrome, or Edge with the task's profile.                                                                                                                          |
-| `TASK-SYNC <name> [--fetch]`                                                | Merge the current local base into the task. With `--fetch`, fetch and merge the base branch's configured upstream. Conflicts remain in the task worktree for resolution.         |
-| `TASK-PAUSE <name>`                                                         | Stop services and keep the worktree, ports, and data.                                                                                                                            |
-| `TASK-FINISH <name> [--message <subject>] [--all]`                          | Validate the staged tree, commit it when needed, and stop services. Review and stage changes first or use `--all` after reviewing the entire worktree.                           |
-| `TASK-MERGE <name> [--dry-run]`                                             | Rerun validation with the task's services, stop those services, and fast-forward a clean local base worktree to the finished revision.                                           |
-| `TASK-CANCEL <name> [--dry-run] [--discard]`                                | From the source worktree, remove the task worktree and stop its services. The branch and persistent data are retained. The discard flag authorizes removing uncommitted changes. |
-| `TASK-CLEANUP [--dry-run]`                                                  | Release service and port reservations for missing worktrees when their repository is still accessible.                                                                           |
-| `TASK-DOCTOR`                                                               | Report tool availability, detected project defaults, and registered worktree and port issues.                                                                                    |
-| `TASK-UPDATE [--apply]`                                                     | Report the Worktrunk install or update command. The flag authorizes running it.                                                                                                  |
+| Command                                                           | Behavior                                                                                                                                                                         |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TASK-START <name> [--base <branch>] [--open] [--skip-compose]`   | Create a worktree and branch, install dependencies, and start services. The primary worktree's branch is the default base.                                                       |
+| `TASK-RESUME <name> [--open] [--skip-compose\|--with-compose]`    | Continue an interrupted setup or reactivate an existing workspace.                                                                                                               |
+| `TASK-LIST`                                                       | List tasks across all repositories in this registry.                                                                                                                             |
+| `TASK-STATUS [name]`                                              | Show task resources and file overlap. In the source worktree, omitting the name lists the repository's tasks.                                                                    |
+| `TASK-CHECK <name>`                                               | Verify the worktree and checked-out branch.                                                                                                                                      |
+| `TASK-RUN <name> -- <program> [args...]`                          | Run a foreground command with the task environment from the verified worktree.                                                                                                   |
+| `TASK-BROWSER <name> [--wait] -- <chromium-executable> [args...]` | Open Chromium, Chrome, or Edge with the task's profile.                                                                                                                          |
+| `TASK-SYNC <name> [--fetch]`                                      | Merge the current local base into the task. With `--fetch`, fetch and merge the base branch's configured upstream. Conflicts remain in the task worktree for resolution.         |
+| `TASK-PAUSE <name>`                                               | Stop services and keep the worktree, ports, and data.                                                                                                                            |
+| `TASK-FINISH <name> [--message <subject>] [--all]`                | Validate the staged tree, commit it when needed, and stop services. Review and stage changes first or use `--all` after reviewing the entire worktree.                           |
+| `TASK-MERGE <name> [--dry-run]`                                   | Rerun validation with the task's services, stop those services, and fast-forward a clean local base worktree to the finished revision.                                           |
+| `TASK-CANCEL <name> [--dry-run] [--discard]`                      | From the source worktree, remove the task worktree and stop its services. The branch and persistent data are retained. The discard flag authorizes removing uncommitted changes. |
+| `TASK-CLEANUP [--dry-run]`                                        | Release service and port reservations for missing worktrees when their repository is still accessible.                                                                           |
+| `TASK-DOCTOR`                                                     | Report tool availability, detected project defaults, and registered worktree and port issues.                                                                                    |
+| `TASK-UPDATE [--apply]`                                           | Report the Worktrunk install or update command. The flag authorizes running it.                                                                                                  |
 
 Add `--json` before any `--` separator for machine-readable results. Child process output goes to stderr in JSON mode. Use `--help` for the command list.
 
@@ -118,4 +114,4 @@ npm test
 
 Run `npm run format` to apply formatting.
 
-Tests use temporary repositories and registries. Set `PARALLEL_WORKSPACE_REQUIRE_WT=1` to require Worktrunk, `PARALLEL_WORKSPACE_TEST_COMPOSE=1` to test a local Docker engine, `PARALLEL_WORKSPACE_TEST_CODEX=1` to test the installed Codex sandbox, and `PARALLEL_WORKSPACE_TEST_BROWSER` to a Chromium executable to test cookie persistence and isolation. Set `PARALLEL_WORKSPACE_TEST_SKILLS=1` to install the test copy through Skills CLI before testing the editor handoff.
+Tests use temporary repositories and registries. Set `PARALLEL_WORKSPACE_REQUIRE_WT=1` to require Worktrunk, `PARALLEL_WORKSPACE_TEST_COMPOSE=1` to test a local Docker engine, and `PARALLEL_WORKSPACE_TEST_BROWSER` to a Chromium executable to test cookie persistence and isolation. Set `PARALLEL_WORKSPACE_TEST_SKILLS=1` to install the test copy through Skills CLI before testing the editor handoff.

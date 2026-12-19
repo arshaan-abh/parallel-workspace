@@ -1,10 +1,10 @@
-Use **Worktrunk + VS Code + Codex**.
+Use **Worktrunk with the user's choice of editor and AI agent**.
 
 1. Install Worktrunk.
 2. Create a separate Git worktree for each agent.
 3. Configure Worktrunk hooks for automatic port assignment, dependency installation, and process cleanup.
-4. Open each worktree in a separate VS Code window.
-5. Start a Codex session in each window.
+4. Optionally open each worktree in a separate VS Code window.
+5. Point the chosen agent at the assigned worktree and run `TASK-CHECK <name>` there before editing.
 
 For database and service isolation, optionally add Docker Compose.
 
@@ -16,7 +16,7 @@ Ok, how about a skill that helps the agents to flawlessly use this technique? Wi
 
 ---
 
-**Yes. This is an excellent use case for a custom Codex skill.** I'd call it `parallel-workspace` and give it these commands:
+Call the skill `parallel-workspace`. It manages separate task worktrees for any agent that can work in a given directory.
 
 | Prompt command       | Automated behavior                                                 |
 | -------------------- | ------------------------------------------------------------------ |
@@ -37,12 +37,12 @@ Ok, how about a skill that helps the agents to flawlessly use this technique? Wi
 Example prompt:
 
 ```
-$parallel-workspace START-TASK redesign-login
+Use parallel-workspace to run TASK-START redesign-login.
 
 Redesign the login page.
 ```
 
-**Important:** Scripts should enforce isolation, rather than relying solely on agent instructions. Creating a worktree also requires ensuring the agent actually operates within that worktree—not its original VS Code workspace.
+The runner must enforce resource ownership and verify the assigned worktree and branch through `TASK-CHECK`. The user's agent manages its own sessions and permissions. A worktree separates checkouts and branches. Enforcing a filesystem write boundary requires the agent's own sandbox or equivalent host controls.
 
 ---
 
@@ -62,10 +62,10 @@ Use PowerShell for Windows-native automation and GitHub Actions for automated te
 
 ### **2. Publish**
 
-Publish the repository publicly on GitHub. Users can then install your skill globally with:
+Publish the repository publicly on GitHub. Users can install the skill into a project and select their agent through Skills CLI.
 
 ```
-npx skills add username/parallel-workspace -a codex -g
+npx skills add arshaan-abh/parallel-workspace --skill parallel-workspace
 ```
 
 This ecosystem also supports discovery through [skills.sh](https://skills.sh/?utm_source=chatgpt.com) and compatibility with other coding agents.&#x20;
@@ -74,7 +74,7 @@ This ecosystem also supports discovery through [skills.sh](https://skills.sh/?ut
 
 GitHub
 
-**My recommendation:** use Skills CLI for scaffolding and distribution, Codex's built-in `$skill-creator` for authoring, and Worktrunk as the underlying worktree manager. You don't need a full application framework.
+Use Skills CLI for distribution and Worktrunk for worktree management.
 
 ---
 

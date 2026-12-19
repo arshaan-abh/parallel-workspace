@@ -1,6 +1,6 @@
 ---
 name: parallel-workspace
-description: Run the TASK-* commands for isolated Codex work in Git worktrees. Use when asked to start, resume, inspect, sync, pause, finish, merge, or clean up a parallel task workspace, or diagnose its tooling.
+description: Run the TASK-* commands for parallel agent work in Git worktrees. Use when asked to start, resume, inspect, sync, pause, finish, merge, or clean up a parallel task workspace, or diagnose its tooling.
 ---
 
 # Parallel workspace
@@ -9,12 +9,12 @@ Run `node "<skill directory>/scripts/tasks.mts" TASK-<ACTION> ... --json` with t
 
 ## Execution boundary
 
-Edit inside the verified Codex session launched by `TASK-SESSION` or `--session`. When invoked from a host terminal, `TASK-RUN` and the lifecycle commands that install dependencies, start services, or run validation inherit that terminal's permissions. A worktree check establishes where a command runs. Review unfamiliar project commands and Compose configuration before running them on the host. Use host execution only for trusted projects and within the user's authorized scope.
+`TASK-CHECK` verifies the current worktree and branch. Filesystem access is controlled by the agent's own permissions or sandbox. `TASK-RUN` and lifecycle commands that install dependencies, start services, or run validation inherit the caller's permissions. Review unfamiliar project commands and Compose configuration before running them on the host. Use host execution only for trusted projects and within the user's authorized scope.
 
 ## Starting work
 
-1. Run `TASK-START <name> --open` even on first use. It initializes the registry and picks up project settings and detected defaults. Use `TASK-RESUME <name> --open` for an existing task. Report the VS Code launch as a request unless the window is confirmed. If the result includes `editorError`, report it and use the returned path to open the worktree. When the task can proceed without Compose services, add `--skip-compose`. This choice applies to the task and persists across resumes. `TASK-RESUME <name> --with-compose` restores the project's Compose behavior.
-2. Start the task's isolated Codex session with `TASK-SESSION <name>` in an interactive terminal. If the current session is outside that sandbox, hand the returned worktree path and launch command to the user before editing. The launcher checks the sandbox by attempting writes to the assigned worktree, task data, source checkout, and shared Git directory. If login is needed, use `TASK-SESSION <name> --login` for that task. Run lifecycle commands that update shared Git metadata from the source worktree.
+1. Run `TASK-START <name>` even on first use. It initializes the registry and picks up project settings and detected defaults. Use `TASK-RESUME <name>` for an existing task. Add `--open` to request a VS Code window. If the result includes `editorError`, report it and use the returned path to open the worktree. When the task can proceed without Compose services, add `--skip-compose`. This choice applies to the task and persists across resumes. `TASK-RESUME <name> --with-compose` restores the project's Compose behavior.
+2. Set the agent's working directory to the returned `path` and run `TASK-CHECK <name>` there before editing. Target that worktree in editing tools too. If the agent cannot work there, hand the user the path and the task request so they can continue with an agent of their choice.
 3. Use `TASK-RUN <name> -- <program> [args...]` for authorized host-side commands that need the task's environment. Use the returned Compose host ports for service connections. Configure long-running native services through [project setup](README.md#configuration) so the task can stop them.
 
 ## Task lifecycle
