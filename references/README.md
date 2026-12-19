@@ -9,7 +9,7 @@ The main [parallel-workspace skill](../SKILL.md) loads these instructions on dem
 | [Service setup](skills/parallel-workspace-service-setup/SKILL.md)       | Configure task-owned services, ports, and development data through `TASK-SETUP`.                               |
 | [Project verification](skills/parallel-workspace-verification/SKILL.md) | Verify task changes or browser behavior and run this repository's integration tests.                           |
 
-Use the upstream skills for their tool-specific reference material. Use `TASK-*` to create, start, stop, merge, or remove a registered task. This keeps the registry and task-owned services synchronized.
+Use the upstream skills for their tool-specific reference material. Use Docker Compose Patterns for configuration design. Route any startup, shutdown, or removal of a managed Compose stack through `TASK-*`, including when the upstream guide offers lifecycle examples. Use the task commands to create, merge, and remove registered worktrees so the registry and resource ownership stay synchronized.
 
 For Codex sandbox configuration or permissions questions, use the built-in `$openai-docs` skill when available or consult the [Codex sandbox guide](https://developers.openai.com/codex/sandboxing).
 

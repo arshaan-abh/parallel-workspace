@@ -5,7 +5,7 @@ description: Configure or diagnose a parallel-workspace task's native services, 
 
 # Service setup
 
-Use the [configuration reference](../../../README.md#configuration) for the settings this skill supports. Run `TASK-SETUP` from the target repository and use the returned configuration path. Preserve the project's existing settings and derive install, check, and service commands from its actual scripts. Make changes to the common Git configuration from the authorized source terminal.
+Use the [configuration reference](../../../README.md#configuration) for the settings this skill supports. Run `TASK-SETUP` from the target repository and use the returned configuration path. Preserve existing settings and review the project's install, check, and service commands before using them on the host. Make changes to the common Git configuration from the authorized source terminal.
 
 ## Native services
 
@@ -15,7 +15,7 @@ Use the [configuration reference](../../../README.md#configuration) for the sett
 
 ## Compose services
 
-Use [Docker's Compose skill](../../upstream/docker-compose-patterns/SKILL.md) for Compose schema, health checks, and dependency ordering. For managed tasks, use `TASK-*` for service lifecycle. The runner creates the task snapshot and assigns host ports.
+Use [Docker's Compose skill](../../upstream/docker-compose-patterns/SKILL.md) for configuration design, including Compose schema, health checks, and dependency ordering. Treat its runtime examples as background material. For registered tasks, `TASK-START` and `TASK-RESUME` start services with the task snapshot and assigned host ports. Use `TASK-PAUSE` to stop services and preview removal with `TASK-CANCEL --dry-run` before canceling.
 
 Use task-local bind mounts, Compose-managed volumes, and project-scoped networking. The runner rejects fixed container names, external volumes and networks, and shared host namespaces. Validate changes with `docker compose config --quiet` from the Compose project directory to avoid dumping the rendered configuration. Keep existing projects on native services when that is how they run.
 

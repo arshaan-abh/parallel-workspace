@@ -37,6 +37,12 @@ The launcher verifies the branch and checks that Codex can write to the worktree
 
 Each task has a dedicated Codex home. Run `TASK-SESSION <name> --login` if authentication is needed. Keep `TASK-FINISH`, `TASK-MERGE`, and other operations that update shared Git metadata in the source terminal. Opening a VS Code window with `--open` gives you a place to run this terminal workflow.
 
+### Host execution and cleanup
+
+Use the verified session launched by `TASK-SESSION` or `--session` for agent edits. In a host terminal, `TASK-RUN` and lifecycle operations that install dependencies, start services, or run validation use the caller's permissions. The worktree check verifies the command's location. Review unfamiliar project scripts and Compose configuration before invoking host-side actions that use them. Use these actions only with trusted repositories.
+
+Use `TASK-PAUSE` to stop a task's services. Preview removal with `TASK-CANCEL --dry-run` or `TASK-CLEANUP --dry-run`, then use the corresponding task command for authorized removal. These commands scope cleanup to the managed task and preserve named Compose volumes. Review ignored worktree files in the cancel preview because they are removed with the worktree.
+
 ## Commands
 
 | Command                                                           | Behavior                                                                                                                                                                         |
@@ -97,7 +103,7 @@ Use a service object such as `{ "command": ["node", "server.mjs"], "port": "PORT
 
 ## Companion skills
 
-The main skill loads optional helpers for Worktrunk diagnostics, Compose authoring, managed service setup, and project verification. They ship with `parallel-workspace` and require no separate plugin installation. Browser checks are part of project verification. [Companion skills and upstream versions](references/README.md)
+The main skill loads optional helpers for Worktrunk diagnostics, Compose authoring, managed service setup, and project verification. They ship with `parallel-workspace` and require no separate plugin installation. Use the upstream Compose guide for configuration advice and the task commands for managed service operations. Browser checks are part of project verification. [Companion skills and upstream versions](references/README.md)
 
 ## Development
 

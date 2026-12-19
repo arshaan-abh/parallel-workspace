@@ -7,24 +7,28 @@ description: Run the TASK-* commands for isolated Codex work in Git worktrees. U
 
 Run `node "<skill directory>/scripts/tasks.mts" TASK-<ACTION> ... --json` with the target project's working directory. Use the actual path of this skill's directory and keep it available when changing working directories. See [the README](README.md) for flags, prerequisites, and project configuration.
 
+## Execution boundary
+
+Edit inside the verified Codex session launched by `TASK-SESSION` or `--session`. When invoked from a host terminal, `TASK-RUN` and the lifecycle commands that install dependencies, start services, or run validation inherit that terminal's permissions. A worktree check establishes where a command runs. Review unfamiliar project commands and Compose configuration before running them on the host. Use host execution only for trusted projects and within the user's authorized scope.
+
 ## Starting work
 
 1. Run `TASK-START <name> --open` or `TASK-RESUME <name> --open` to open a separate VS Code window. If the result includes an editor error, use the returned worktree path to open it.
 2. Start the task's isolated Codex session with `TASK-SESSION <name>` in an interactive terminal. If the current session is outside that sandbox, hand the returned worktree path and launch command to the user before editing. The launcher checks the sandbox by attempting writes to the assigned worktree, task data, source checkout, and shared Git directory. If login is needed, use `TASK-SESSION <name> --login` for that task. Run lifecycle commands that update shared Git metadata from the source worktree.
-3. Use `TASK-RUN <name> -- <program> [args...]` for commands that need the task's environment. Use the returned Compose host ports for service connections. Configure long-running native services through [project setup](README.md#configuration) so the task can stop them.
+3. Use `TASK-RUN <name> -- <program> [args...]` for authorized host-side commands that need the task's environment. Use the returned Compose host ports for service connections. Configure long-running native services through [project setup](README.md#configuration) so the task can stop them.
 
 ## Task lifecycle
 
 - `TASK-LIST` shows tasks across projects. `TASK-STATUS [name]` shows the current task or repository's tasks and can report overlapping files.
 - `TASK-SYNC <name>` brings in changes from the base. Inspect and resolve any Git conflicts in the verified task worktree. Use `TASK-PAUSE <name>` to stop services while retaining the workspace.
 - `TASK-FINISH <name>` validates and records the task revision. Review and stage changes first, and supply `--message` when committing. Invoke `TASK-MERGE <name>` only when the user requests integration.
-- Preview `TASK-CANCEL <name> --dry-run` and `TASK-CLEANUP --dry-run` before removing resources. Run cancellation from the source worktree. Use `--discard` only with authorization to discard uncommitted changes.
+- Preview `TASK-CANCEL <name> --dry-run` and `TASK-CLEANUP --dry-run` before removing resources. Verify the task and review any ignored files reported by the cancel preview. Run cancellation from the source worktree. Use `--discard` only with authorization to discard uncommitted changes.
 - Run `TASK-INIT`, `TASK-SETUP`, or `TASK-DOCTOR` for initialization and diagnostics. Get approval before running `TASK-INIT --install` or `TASK-UPDATE --apply`, which invoke a system package manager.
 
 ## Companion skills
 
 - Open [Worktrunk](references/upstream/worktrunk/SKILL.md) when `TASK-DOCTOR` points to a Worktrunk configuration, worktree targeting, or shell integration issue.
-- Open [service setup](references/skills/parallel-workspace-service-setup/SKILL.md) to configure supervised services and ports. Use [Docker Compose Patterns](references/upstream/docker-compose-patterns/SKILL.md) for Compose file design in a project that already uses Compose or when the user requests it.
+- Open [service setup](references/skills/parallel-workspace-service-setup/SKILL.md) to configure supervised services and ports. Consult [Docker Compose Patterns](references/upstream/docker-compose-patterns/SKILL.md) only for configuration design, including service definitions, health checks, and dependency ordering. Start or resume managed services with `TASK-START` or `TASK-RESUME`. Use `TASK-PAUSE`, `TASK-CANCEL`, or `TASK-CLEANUP` as appropriate for stopping or removing resources. Reserve `TASK-RUN` for application commands.
 - Open [project verification](references/skills/parallel-workspace-verification/SKILL.md) when a change needs a specific verification plan, a browser check, or this repository's integration tests.
 
 Use the companions as references within the authorized task scope. Manage registered worktrees and services through `TASK-*` so the registry and resource ownership stay consistent.
