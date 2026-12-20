@@ -22,7 +22,7 @@ Redesign the dashboard.
 
 `TASK-START` initializes the local registry as needed and uses the project's settings and detected defaults. If Worktrunk is missing, the error shows an install command. `TASK-DOCTOR` can report prerequisites and project settings at any time.
 
-The agent maps your request to the runner options, starts the task, then continues the requested work from the returned worktree after running `TASK-CHECK` there.
+The agent maps your request to the runner options, starts the task once, then continues the requested work from the returned worktree after running `TASK-CHECK` there. If you continue in another agent chat, tell it the task is already active and give it the worktree path. It should check and continue that task, not start it again.
 
 You can also run the same operation from your project's terminal.
 

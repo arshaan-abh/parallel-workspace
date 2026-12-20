@@ -187,6 +187,10 @@ decision takes precedence.
 - In agent chat, accept plain-language task requests and translate them
   into the `TASK-*` runner interface. Keep the runner commands available
   for terminal use and automation.
+- Start a requested task once from the source worktree. When the current
+  worktree is already the active task named by the request, verify it and
+  continue there. Handoffs to another agent must identify that the task
+  is already active and provide the assigned path.
 - Resolve ambiguous or overlapping requirements consistently with the
   project's latest architecture and objectives.
 - Request clarification when a material conflict cannot be resolved
