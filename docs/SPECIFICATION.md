@@ -222,4 +222,26 @@ decision takes precedence.
   base branch. If the task changed after merging, keep its branch and require
   the user to choose another cleanup path.
 
+## Task-aware starts (latest revision)
+
+- A plain request to start a task gives the agent room to choose suitable
+  runner options. Inspect the task goal and the project's instructions,
+  configuration, stack scripts, and Compose setup before starting.
+- When the user omits a task name, derive a short slug from the task goal and
+  check the repository's existing tasks for a collision.
+- Explicit user choices take precedence. Otherwise use the configured base or
+  the runner's default, and add options only when the project and task support
+  the choice.
+- Let the runner start isolated Compose when the project enables it and Docker
+  is available. Use `--skip-compose` when the task does not need those services
+  or the Compose setup cannot be isolated safely. If required services cannot
+  start safely, find a supported isolated alternative or report the task
+  blocked before editing.
+- Check Docker availability with `TASK-DOCTOR` when the task relies on Compose.
+  A missing Docker engine is handled by the runner, but the agent must not
+  assume required Compose services started. Do not pass `--skip-compose` only
+  because Docker is unavailable.
+- Open an editor window only when the user asks or the project workflow calls
+  for it. Otherwise continue in the returned task worktree.
+
 Do not reintroduce superseded decisions during implementation.

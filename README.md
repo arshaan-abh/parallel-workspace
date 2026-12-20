@@ -15,10 +15,18 @@ npx skills add arshaan-abh/parallel-workspace --skill parallel-workspace
 Ask your agent to provision the workspace in ordinary language.
 
 ```text
-Start a task called redesign-dashboard from main, open its worktree in VS Code, and skip Compose.
-
-Redesign the dashboard.
+Start a task called redesign-dashboard and implement the dashboard redesign.
 ```
+
+For a plain start request, the agent inspects the task goal and project setup, then chooses options from that evidence:
+
+- It derives a short task name if needed and checks for a matching existing task.
+- It uses the configured base or runner default unless you choose another base.
+- The runner starts isolated Compose by default when enabled and Docker is available. The agent skips Compose when the task does not need those services or the project setup cannot be isolated safely.
+- If the task depends on Compose, the agent checks Docker availability and does not assume services started when Docker is unavailable. When required services cannot start safely, it finds a project-supported isolated alternative or reports the task blocked before editing.
+- It opens an editor window when you ask or the project workflow calls for one. Otherwise, it continues in the returned worktree.
+
+Your explicit choices take precedence over these defaults.
 
 `TASK-START` initializes the local registry as needed and uses the project's settings and detected defaults. If Worktrunk is missing, the error shows an install command. `TASK-DOCTOR` can report prerequisites and project settings at any time.
 
