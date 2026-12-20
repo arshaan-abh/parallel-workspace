@@ -6,7 +6,16 @@ import { createConnection, createServer as tcpServer } from 'node:net'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { envFor, invocation, portAvailable, read, verify, windows, write } from './runtime.mts'
+import {
+  envFor,
+  invocation,
+  portAvailable,
+  read,
+  releasePort,
+  verify,
+  windows,
+  write,
+} from './runtime.mts'
 import type { Service, Task } from './runtime.mts'
 import type { ChildProcess } from 'node:child_process'
 import type { Socket } from 'node:net'
@@ -90,7 +99,9 @@ async function refreshPorts(
   let changed = false
   for (const name of names) {
     if (task.ports[name] && (await portAvailable(task.ports[name]))) continue
+    const previous = task.ports[name]
     task.ports[name] = await allocate()
+    if (previous && !Object.values(task.ports).includes(previous)) releasePort(task.id, previous)
     changed = true
     save()
   }

@@ -80,7 +80,7 @@ Add `--json` before any `--` separator for machine-readable results. Child proce
 
 ## Configuration
 
-The registry defaults to `~/.parallel-workspace`. `PARALLEL_WORKSPACE_HOME` selects a different local registry, which should be shared by all sessions that need to coordinate ports. `PARALLEL_WORKSPACE_WT` and `PARALLEL_WORKSPACE_CODE` can point at specific executables.
+The registry defaults to `~/.parallel-workspace`. `PARALLEL_WORKSPACE_HOME` selects a different local task registry. Port leases coordinate across local registries through a machine-wide store at `~/.parallel-workspace`; set `PARALLEL_WORKSPACE_PORT_HOME` to move that store, and keep the same path for sessions that need to coordinate ports. `PARALLEL_WORKSPACE_WT` and `PARALLEL_WORKSPACE_CODE` can point at specific executables.
 
 Place optional defaults in `config.json` in the registry directory. Override any setting in `parallel-workspace.json` in the repository's common Git directory. `TASK-DOCTOR` reports the repository configuration path and current settings. Use `--base <branch>` on `TASK-START` to override the base for a single task. Example settings for a project that supplies its own development server follow.
 
@@ -96,7 +96,7 @@ Place optional defaults in `config.json` in the registry directory. Override any
 }
 ```
 
-- The default native reservation is `PORT`. Configure additional port variables for services that read them, or set `ports` to an empty array. The registry coordinates reservations. For manually launched commands, another application can claim a reserved port before the command binds it.
+- The default native reservation is `PORT`. Configure additional port variables for services that read them, or set `ports` to an empty array. The shared port store allocates leases atomically across task registries and releases them on merge or cancellation. For manually launched commands, another application can still claim a reserved port before the command binds it.
 - Command arrays run in the task with its allocated ports and `PARALLEL_WORKSPACE_ROOT`, `PARALLEL_WORKSPACE_DATA`, and `PARALLEL_WORKSPACE_BROWSER_PROFILE`. Services should run in the foreground and stay in the supervised process tree. Their output is written to `services.log` in the task data directory. Use that directory for task-local development databases or other persistent state.
 - The default installer detects npm, pnpm, Yarn, Bun, and uv projects. Default validation detects package test scripts, Cargo, Go, and uv. Set `install` or `check` to override detection, or use `false` to disable it. Merge requires a validation command.
 - The CLI runs its managed lifecycle steps around Worktrunk worktree creation and removal. Existing Worktrunk hooks are skipped for these calls to keep process ownership with the task runner.

@@ -49,6 +49,9 @@ export type Registry = { version: 1; tasks: Task[]; retained?: Task[] }
 export const home = resolve(
   process.env.PARALLEL_WORKSPACE_HOME || join(homedir(), '.parallel-workspace'),
 )
+const portHome = resolve(
+  process.env.PARALLEL_WORKSPACE_PORT_HOME || join(homedir(), '.parallel-workspace'),
+)
 export const windows = process.platform === 'win32'
 const own = (value: object, key: string) => Object.hasOwn(value, key)
 
@@ -394,7 +397,161 @@ export async function portAvailable(port: number) {
   )
 }
 
-export function portAllocator(registry: Registry, range: [number, number] = [41000, 49000]) {
+function portDatabase() {
+  // Keep this database independent from configurable task registries so they can share leases.
+  mkdirSync(portHome, { recursive: true, mode: 0o700 })
+  const database = new DatabaseSync(join(portHome, 'ports.sqlite'), { timeout: 60_000 })
+  database.exec(
+    'CREATE TABLE IF NOT EXISTS port_leases (port INTEGER NOT NULL, owner TEXT NOT NULL, registry_home TEXT NOT NULL, PRIMARY KEY (port, owner, registry_home))',
+  )
+  return database
+}
+
+function registryKey(path: string) {
+  const actual = existsSync(path) ? realpathSync.native(path) : resolve(path)
+  return windows ? actual.toLowerCase() : actual
+}
+
+function registryHasTask(registryHome: string, id: string) {
+  try {
+    const registry = read<Registry>(join(registryHome, 'registry.json'), { version: 1, tasks: [] })
+    if (registry.version !== 1 || !Array.isArray(registry.tasks)) return true
+    return registry.tasks.some(task => task.id === id && task.state !== 'merged')
+  } catch {
+    // Keep leases when a registry cannot be read; releasing them could cause a collision.
+    return true
+  }
+}
+
+function syncPortLeases(registry: Registry, registryHome: string) {
+  const database = portDatabase()
+  let transaction = false
+  try {
+    database.exec('BEGIN IMMEDIATE')
+    transaction = true
+    const owners = database
+      .prepare('SELECT DISTINCT owner, registry_home FROM port_leases')
+      .all() as { owner: string; registry_home: string }[]
+    const removeOwner = database.prepare(
+      'DELETE FROM port_leases WHERE owner = ? AND registry_home = ?',
+    )
+    for (const owner of owners) {
+      if (!registryHasTask(owner.registry_home, owner.owner))
+        removeOwner.run(owner.owner, owner.registry_home)
+    }
+    const insert = database.prepare(
+      'INSERT OR IGNORE INTO port_leases (port, owner, registry_home) VALUES (?, ?, ?)',
+    )
+    const findPorts = database.prepare(
+      'SELECT port FROM port_leases WHERE owner = ? AND registry_home = ?',
+    )
+    const removePort = database.prepare(
+      'DELETE FROM port_leases WHERE port = ? AND owner = ? AND registry_home = ?',
+    )
+    for (const task of registry.tasks) {
+      const owner = { owner: task.id, registry_home: registryHome }
+      if (task.state === 'merged') {
+        removeOwner.run(owner.owner, owner.registry_home)
+        continue
+      }
+      const ports = new Set(
+        [...Object.values(task.ports), task.supervisor?.port].filter(
+          (port): port is number => port !== undefined && port > 0,
+        ),
+      )
+      for (const row of findPorts.all(owner.owner, owner.registry_home) as { port: number }[]) {
+        if (!ports.has(row.port)) removePort.run(row.port, owner.owner, owner.registry_home)
+      }
+      for (const port of ports) insert.run(port, owner.owner, owner.registry_home)
+    }
+    database.exec('COMMIT')
+    transaction = false
+  } catch (error) {
+    if (transaction) database.exec('ROLLBACK')
+    throw error
+  } finally {
+    database.close()
+  }
+}
+
+async function reservePort(port: number, owner: string, registryHome: string) {
+  const database = portDatabase()
+  let transaction = false
+  try {
+    // Serialize the lease check and socket probe across registry roots.
+    database.exec('BEGIN IMMEDIATE')
+    transaction = true
+    const leases = database
+      .prepare('SELECT owner, registry_home FROM port_leases WHERE port = ?')
+      .all(port) as { owner: string; registry_home: string }[]
+    if (
+      leases.some(lease => lease.owner !== owner || lease.registry_home !== registryHome) ||
+      !(await portAvailable(port))
+    ) {
+      database.exec('ROLLBACK')
+      transaction = false
+      return false
+    }
+    database
+      .prepare('INSERT OR IGNORE INTO port_leases (port, owner, registry_home) VALUES (?, ?, ?)')
+      .run(port, owner, registryHome)
+    database.exec('COMMIT')
+    transaction = false
+    return true
+  } catch (error) {
+    if (transaction) database.exec('ROLLBACK')
+    throw error
+  } finally {
+    database.close()
+  }
+}
+
+export function releasePort(owner: string, port: number, registryHome = home) {
+  const key = registryKey(registryHome)
+  const database = portDatabase()
+  let transaction = false
+  try {
+    database.exec('BEGIN IMMEDIATE')
+    transaction = true
+    database
+      .prepare('DELETE FROM port_leases WHERE owner = ? AND port = ? AND registry_home = ?')
+      .run(owner, port, key)
+    database.exec('COMMIT')
+    transaction = false
+  } catch (error) {
+    if (transaction) database.exec('ROLLBACK')
+    throw error
+  } finally {
+    database.close()
+  }
+}
+
+export function releasePorts(owner: string, registryHome = home) {
+  const key = registryKey(registryHome)
+  const database = portDatabase()
+  let transaction = false
+  try {
+    database.exec('BEGIN IMMEDIATE')
+    transaction = true
+    database
+      .prepare('DELETE FROM port_leases WHERE owner = ? AND registry_home = ?')
+      .run(owner, key)
+    database.exec('COMMIT')
+    transaction = false
+  } catch (error) {
+    if (transaction) database.exec('ROLLBACK')
+    throw error
+  } finally {
+    database.close()
+  }
+}
+
+export function portAllocator(
+  registry: Registry,
+  owner: string,
+  range: [number, number] = [41000, 49000],
+) {
+  const registryHome = registryKey(home)
   const owned = new Set(
     registry.tasks.flatMap(task =>
       task.state === 'merged'
@@ -406,11 +563,12 @@ export function portAllocator(registry: Registry, range: [number, number] = [410
           ],
     ),
   )
+  syncPortLeases(registry, registryHome)
   let next = range[0]
   return async () => {
     while (next <= range[1]) {
       const port = next++
-      if (!owned.has(port) && (await portAvailable(port))) {
+      if (!owned.has(port) && (await reservePort(port, owner, registryHome))) {
         owned.add(port)
         return port
       }

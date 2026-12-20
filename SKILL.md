@@ -11,6 +11,10 @@ Accept ordinary task requests in chat. Users do not need to name this skill or t
 
 `TASK-CHECK` verifies the current worktree and branch. Filesystem access is controlled by the agent's own permissions or sandbox. `TASK-RUN` and lifecycle commands that install dependencies, start services, or run validation inherit the caller's permissions. Review unfamiliar project commands and Compose configuration before running them on the host. Use host execution only for trusted projects and within the user's authorized scope.
 
+## Resource and system scope
+
+`TASK-START` may run a detected or configured project dependency installer and start project services inside the task worktree. Managed native services run under the task supervisor; Compose uses a task-specific project. These actions do not install or update global tools, change operating-system services, or edit global editor or agent settings. Review project setup commands before starting an untrusted repository. Get explicit authorization before `TASK-UPDATE --apply`, `TASK-CANCEL --discard`, or `--purge-data`; ordinary merge cleanup retains task data and Compose volumes.
+
 ## Starting work
 
 1. Before starting, inspect the task goal and the project's instructions, `parallel-workspace.json`, stack scripts, and Compose setup. Use those facts to choose options when the user leaves them open. Explicit user choices take precedence.

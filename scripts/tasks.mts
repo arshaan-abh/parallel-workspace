@@ -20,6 +20,7 @@ import {
   portAvailable,
   probeGit,
   projectConfigPath,
+  releasePorts,
   repo,
   run,
   samePath,
@@ -384,6 +385,7 @@ async function cleanupMergedTask(
   delete task.error
   registry.tasks.splice(registry.tasks.indexOf(task), 1)
   save()
+  releasePorts(task.id)
   return {
     worktreeRemoved: true,
     branchDeleted: true,
@@ -409,7 +411,7 @@ function cleanupSelection(registry: Registry, key: string) {
 
 async function start(task: Task, registry: Registry, save: () => void) {
   const cfg = config(task.project)
-  const allocate = portAllocator(registry, cfg.portRange)
+  const allocate = portAllocator(registry, task.id, cfg.portRange)
   if (!task.skipCompose) {
     if (!task.compose && cfg.compose !== false) prepareCompose(task, save)
     await compose(task, 'up')
@@ -718,6 +720,7 @@ async function main() {
           await stop(task, 'down')
           registry.tasks.splice(registry.tasks.indexOf(task), 1)
           save()
+          releasePorts(task.id)
           results.push({ ...taskState(task), cleaned: true })
         } catch (error) {
           results.push({ ...taskState(task), error: String(error), cleaned: false })
@@ -750,16 +753,6 @@ async function main() {
       const path = join(dir, 'worktree')
       if (inside(source, path))
         throw Error('The registry directory must be outside the project worktree')
-      const allocate = portAllocator(registry, cfg.portRange)
-      const ports: Task['ports'] = {}
-      const dynamic = new Set(
-        (cfg.services ?? []).flatMap(service =>
-          !Array.isArray(service) && service.mode === 'dynamic' ? [service.port] : [],
-        ),
-      )
-      for (const port of new Set(cfg.ports ?? ['PORT'])) {
-        if (!dynamic.has(port)) ports[port] = await allocate()
-      }
       const task: Task = {
         id,
         name,
@@ -769,17 +762,30 @@ async function main() {
         branch: `task/${name}-${id.slice(0, 12)}`,
         base,
         dir,
-        ports,
+        ports: {},
         state: 'starting',
         skipCompose: values['skip-compose'],
       }
       registry.tasks.push(task)
       save()
+      const dynamic = new Set(
+        (cfg.services ?? []).flatMap(service =>
+          !Array.isArray(service) && service.mode === 'dynamic' ? [service.port] : [],
+        ),
+      )
       try {
+        const allocate = portAllocator(registry, task.id, cfg.portRange)
+        for (const port of new Set(cfg.ports ?? ['PORT'])) {
+          if (dynamic.has(port)) continue
+          task.ports[port] = await allocate()
+          save()
+        }
         await activate(task, registry, save)
       } catch (error) {
-        task.error = String(error)
+        if (!existsSync(task.path)) registry.tasks.splice(registry.tasks.indexOf(task), 1)
+        else task.error = String(error)
         save()
+        if (!existsSync(task.path)) releasePorts(task.id)
         throw error
       }
       return task
@@ -841,6 +847,7 @@ async function main() {
           )
         registry.tasks.splice(registry.tasks.indexOf(task), 1)
         save()
+        releasePorts(task.id)
         return { ...taskState(task), state: 'canceled' }
       }
       ensureManaged(task)
@@ -990,6 +997,7 @@ async function main() {
         task.state = 'merged'
         delete task.error
         save()
+        releasePorts(task.id)
         if (values['keep-worktree'])
           return {
             ...taskState(task),

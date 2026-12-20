@@ -147,6 +147,8 @@ Prioritize Windows support initially, but design and test for all three platform
 
 `TASK-DOCTOR` reports tooling health, the repository configuration location, and detected defaults. A missing Worktrunk executable produces an actionable install message. Installing or updating system tools requires explicit approval. Docker remains optional.
 
+Port reservations use an atomic machine-wide lease store independent of the task registry. `PARALLEL_WORKSPACE_PORT_HOME` selects its location and must be shared by sessions that need to coordinate ports. Active, paused, and finished tasks keep their leases; merged, canceled, and removed tasks release them.
+
 ---
 
 I'd prioritize these improvements before publishing:

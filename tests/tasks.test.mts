@@ -19,7 +19,7 @@ import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { run, worktrunk } from '../scripts/runtime.mts'
+import { portAvailable, run, worktrunk } from '../scripts/runtime.mts'
 
 const cli = fileURLToPath(new URL('../scripts/tasks.mts', import.meta.url))
 const exec = promisify(execFile)
@@ -62,6 +62,7 @@ function fixture(t: TestContext) {
   const env = {
     ...process.env,
     PARALLEL_WORKSPACE_HOME: home,
+    PARALLEL_WORKSPACE_PORT_HOME: join(root, 'shared-ports'),
     PARALLEL_WORKSPACE_WT: process.env.PARALLEL_WORKSPACE_WT,
     GIT_AUTHOR_NAME: 'Test',
     GIT_AUTHOR_EMAIL: 'test@example.org',
@@ -287,18 +288,28 @@ test(
   { skip: !wtAvailable },
   async t => {
     const { source, command, configure } = fixture(t)
+    const portRange: [number, number] = [41000, 49000]
+    let occupiedPort: number | undefined
+    for (let port = portRange[0]; port <= portRange[1]; port++) {
+      if (await portAvailable(port)) {
+        occupiedPort = port
+        break
+      }
+    }
+    assert.ok(occupiedPort, 'expected an available port in the configured range')
     const occupied = createServer()
-    await new Promise<void>(done => occupied.listen(0, '0.0.0.0', done))
+    await new Promise<void>((success, failure) => {
+      occupied.once('error', failure)
+      occupied.listen(occupiedPort, '0.0.0.0', success)
+    })
     t.after(() => occupied.close())
-    const address = occupied.address()
-    assert.ok(address && typeof address === 'object')
-    configure({ portRange: [address.port, Math.min(65535, address.port + 20)] })
+    configure({ portRange })
     const [first, second] = await Promise.all([
       command(source, 'START', 'one'),
       command(source, 'START', 'two'),
     ])
-    assert.notEqual(first.ports.PORT, address.port)
-    assert.notEqual(second.ports.PORT, address.port)
+    assert.notEqual(first.ports.PORT, occupiedPort)
+    assert.notEqual(second.ports.PORT, occupiedPort)
     assert.notEqual(first.ports.PORT, second.ports.PORT)
     assert.notEqual(first.browserProfile, second.browserProfile)
     assert.equal(git(source, 'branch', '--show-current'), 'main')
@@ -316,6 +327,49 @@ test(
     await command(source, 'CANCEL', 'one', '--discard')
     assert.ok(!existsSync(first.path))
     assert.equal(git(source, 'branch', '--list', first.branch), first.branch)
+  },
+)
+
+test(
+  'separate task registries coordinate machine-wide port reservations',
+  { skip: !wtAvailable },
+  async t => {
+    const { source, home, command, configure, env } = fixture(t)
+    let firstPort: number | undefined
+    for (let port = 41000; port < 49000; port++) {
+      if ((await portAvailable(port)) && (await portAvailable(port + 1))) {
+        firstPort = port
+        break
+      }
+    }
+    assert.ok(firstPort, 'expected two available ports in the configured range')
+    configure({ portRange: [firstPort, firstPort + 1] })
+    const otherHome = join(home, 'another-registry')
+    const otherEnv = { ...env, PARALLEL_WORKSPACE_HOME: otherHome }
+    const other = async (action: string, name: string) => {
+      const { stdout } = await exec(process.execPath, [cli, `TASK-${action}`, name, '--json'], {
+        cwd: source,
+        env: otherEnv,
+      })
+      return JSON.parse(stdout) as Result
+    }
+    t.after(async () => {
+      await other('CANCEL', 'two').catch(() => undefined)
+      await other('CANCEL', 'three').catch(() => undefined)
+    })
+    const [first, second] = await Promise.all([
+      command(source, 'START', 'one'),
+      other('START', 'two'),
+    ])
+    assert.deepEqual(
+      [first.ports.PORT, second.ports.PORT].sort((a, b) => a - b),
+      [firstPort, firstPort + 1],
+    )
+    await command(source, 'CANCEL', 'one')
+    const third = await other('START', 'three')
+    assert.equal(third.ports.PORT, first.ports.PORT)
+    await other('CANCEL', 'two')
+    await other('CANCEL', 'three')
   },
 )
 
@@ -354,6 +408,54 @@ test(
     assert.equal(git(source, 'branch', '--list', task.branch), '')
     assert.equal((await command<Result[]>(source, 'LIST')).length, 0)
     assert.equal(git(source, 'rev-parse', 'HEAD'), merged.revision)
+    assert.ok(existsSync(task.data))
+    const preview = await command<{ cleanup: { taskData: string } }>(
+      source,
+      'CLEANUP',
+      task.name,
+      '--dry-run',
+      '--purge-data',
+    )
+    assert.equal(preview.cleanup.taskData, 'purge')
+    const cleanup = await command<{ taskDataPurged: boolean }>(
+      source,
+      'CLEANUP',
+      task.name,
+      '--purge-data',
+    )
+    assert.equal(cleanup.taskDataPurged, true)
+    assert.ok(!existsSync(task.data))
+  },
+)
+
+test(
+  'kept merged tasks can be previewed and removed in project cleanup',
+  { skip: !wtAvailable },
+  async t => {
+    const { source, command, configure } = fixture(t)
+    configure({ check: ['node', '-e', ''] })
+    const task = await command(source, 'START', 'feature')
+    writeFileSync(join(task.path, 'shared.txt'), 'feature\n')
+    await command(task.path, 'FINISH', task.name, '--all', '--message', 'Feature')
+    const merged = await command(source, 'MERGE', task.name, '--keep-worktree')
+    assert.equal(merged.state, 'merged')
+    assert.ok(existsSync(task.path))
+    assert.ok(git(source, 'branch', '--list', task.branch).trim().endsWith(task.branch))
+    const preview = await command<Array<{ cleaned: boolean; cleanup: { worktree: string } }>>(
+      source,
+      'CLEANUP',
+      '--merged',
+      '--dry-run',
+    )
+    assert.equal(preview.length, 1)
+    assert.equal(preview[0].cleaned, false)
+    assert.equal(preview[0].cleanup.worktree, 'remove')
+    const cleanup = await command<Array<{ cleaned: boolean }>>(source, 'CLEANUP', '--merged')
+    assert.equal(cleanup.length, 1)
+    assert.equal(cleanup[0].cleaned, true)
+    assert.ok(!existsSync(task.path))
+    assert.equal(git(source, 'branch', '--list', task.branch), '')
+    assert.ok(existsSync(task.data))
   },
 )
 
