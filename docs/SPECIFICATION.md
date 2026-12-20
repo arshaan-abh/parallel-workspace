@@ -18,14 +18,14 @@ Ok, how about a skill that helps the agents to flawlessly use this technique? Wi
 
 Call the skill `parallel-workspace`. It manages separate task worktrees for any agent that can work in a given directory.
 
-| Prompt command       | Automated behavior                                                 |
+| Runner command       | Automated behavior                                                 |
 | -------------------- | ------------------------------------------------------------------ |
-| `START-TASK <name>`  | Create worktree, branch, environment and allocate available ports. |
-| `RESUME-TASK <name>` | Restore an existing task's workspace.                              |
-| `LIST-TASKS`         | Show active tasks, branches, ports and status.                     |
-| `SYNC-TASK <name>`   | Synchronize with the base branch and identify conflicts.           |
-| `END-TASK <name>`    | Test, commit and prepare changes for integration.                  |
-| `CANCEL-TASK <name>` | Safely clean up an abandoned task.                                 |
+| `TASK-START <name>`  | Create worktree, branch, environment and allocate available ports. |
+| `TASK-RESUME <name>` | Restore an existing task's workspace.                              |
+| `TASK-LIST`          | Show active tasks, branches, ports and status.                     |
+| `TASK-SYNC <name>`   | Synchronize with the base branch and identify conflicts.           |
+| `TASK-FINISH <name>` | Test, commit and prepare changes for integration.                  |
+| `TASK-CANCEL <name>` | Safely clean up an abandoned task.                                 |
 
 ### **Recommended implementation**
 
@@ -37,9 +37,7 @@ Call the skill `parallel-workspace`. It manages separate task worktrees for any 
 Example prompt:
 
 ```
-Use parallel-workspace to run TASK-START redesign-login.
-
-Redesign the login page.
+Start a task named redesign-login from main, then redesign the login page.
 ```
 
 The runner must enforce resource ownership and verify the assigned worktree and branch through `TASK-CHECK`. The user's agent manages its own sessions and permissions. A worktree separates checkouts and branches. Enforcing a filesystem write boundary requires the agent's own sandbox or equivalent host controls.
@@ -186,6 +184,9 @@ decision takes precedence.
   of PowerShell, allowing platform-specific adapters where necessary.
 - Use `TASK-<ACTION>` as the canonical command naming convention
   (e.g., `TASK-START` instead of `START-TASK`).
+- In agent chat, accept plain-language task requests and translate them
+  into the `TASK-*` runner interface. Keep the runner commands available
+  for terminal use and automation.
 - Resolve ambiguous or overlapping requirements consistently with the
   project's latest architecture and objectives.
 - Request clarification when a material conflict cannot be resolved

@@ -1,11 +1,11 @@
 ---
 name: parallel-workspace
-description: Run the TASK-* commands for parallel agent work in Git worktrees. Use when asked to start, resume, inspect, sync, pause, finish, merge, or clean up a parallel task workspace, or diagnose its tooling.
+description: Manage parallel agent tasks in separate Git worktrees. Use when a user asks to start or resume a task, inspect its status, sync, pause, finish, merge, clean up, or diagnose the workspace.
 ---
 
 # Parallel workspace
 
-Run `node "<skill directory>/scripts/tasks.mts" TASK-<ACTION> ... --json` with the target project's working directory. Use the actual path of this skill's directory and keep it available when changing working directories. See [the README](README.md) for flags, prerequisites, and project configuration.
+Accept ordinary task requests in chat. Users do not need to name this skill or type a `TASK-*` command. Translate the requested action and options into the runner command, then carry it out. Use `node "<skill directory>/scripts/tasks.mts" TASK-<ACTION> ... --json` with the target project's working directory. Keep the actual skill directory path available when changing working directories. See [the README](README.md) for runner flags, prerequisites, and project configuration.
 
 ## Execution boundary
 
@@ -13,9 +13,9 @@ Run `node "<skill directory>/scripts/tasks.mts" TASK-<ACTION> ... --json` with t
 
 ## Starting work
 
-1. Run `TASK-START <name>` even on first use. It initializes the registry and picks up project settings and detected defaults. Use `TASK-RESUME <name>` for an existing task. Add `--open` to request a VS Code window. If the result includes `editorError`, report it and use the returned path to open the worktree. When the task can proceed without Compose services, add `--skip-compose`. This choice applies to the task and persists across resumes. `TASK-RESUME <name> --with-compose` restores the project's Compose behavior.
+1. For a request like “Start a task called `improve-ui` from `dev`, skip Compose, and open it,” run `TASK-START improve-ui --base dev --skip-compose --open`. Omit options the user did not request. On first use, `TASK-START` initializes the registry and detects project defaults. For a request to continue an existing task, run `TASK-RESUME <name>`. To restore Compose after a skipped start, use `--with-compose`.
 2. Set the agent's working directory to the returned `path` and run `TASK-CHECK <name>` there before editing. Target that worktree in editing tools too. If the agent cannot work there, hand the user the path and the task request so they can continue with an agent of their choice.
-3. Use `TASK-RUN <name> -- <program> [args...]` for authorized host-side commands that need the task's environment. Use the returned Compose host ports for service connections. Configure long-running native services through [project setup](README.md#configuration) so the task can stop them.
+3. Map requests to show task details to `TASK-STATUS`, verify the current task to `TASK-CHECK`, bring in base changes to `TASK-SYNC`, stop services while keeping the worktree to `TASK-PAUSE`, validate and record a finished revision to `TASK-FINISH`, integrate it only when asked to merge to `TASK-MERGE`, and abandon it to `TASK-CANCEL`. Keep finish and merge as separate actions. Use `--discard` only when the user explicitly authorizes discarding uncommitted work. Run `TASK-RUN <name> -- <program> [args...]` for authorized host-side commands that need the task's environment. Use the returned Compose host ports for service connections. Configure long-running native services through [project setup](README.md#configuration) so the task can stop them.
 
 ## Task lifecycle
 

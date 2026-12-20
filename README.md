@@ -12,17 +12,19 @@ From your project's root, install the skill through Skills CLI and select the ag
 npx skills add arshaan-abh/parallel-workspace --skill parallel-workspace
 ```
 
-Ask your agent to provision the workspace.
+Ask your agent to provision the workspace in ordinary language.
 
 ```text
-Use parallel-workspace to run TASK-START redesign-dashboard.
+Start a task called redesign-dashboard from main, open its worktree in VS Code, and skip Compose.
 
 Redesign the dashboard.
 ```
 
 `TASK-START` initializes the local registry as needed and uses the project's settings and detected defaults. If Worktrunk is missing, the error shows an install command. `TASK-DOCTOR` can report prerequisites and project settings at any time.
 
-You can also provision the task from your project's terminal.
+The agent maps your request to the runner options, starts the task, then continues the requested work from the returned worktree after running `TASK-CHECK` there.
+
+You can also run the same operation from your project's terminal.
 
 ```text
 node "<skill directory>/scripts/tasks.mts" TASK-START redesign-dashboard
@@ -44,7 +46,9 @@ Use `TASK-PAUSE` to stop a task's services. Preview removal with `TASK-CANCEL --
 
 ## Commands
 
-| Command                                                           | Behavior                                                                                                                                                                         |
+The table lists the runner interface for terminal use and automation. In agent chat, describe the task and requested options in your own words.
+
+| Runner command                                                    | Behavior                                                                                                                                                                         |
 | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `TASK-START <name> [--base <branch>] [--open] [--skip-compose]`   | Create a worktree and branch, install dependencies, and start services. The primary worktree's branch is the default base.                                                       |
 | `TASK-RESUME <name> [--open] [--skip-compose\|--with-compose]`    | Continue an interrupted setup or reactivate an existing workspace.                                                                                                               |
