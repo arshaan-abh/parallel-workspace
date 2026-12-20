@@ -196,4 +196,30 @@ decision takes precedence.
 - Request clarification when a material conflict cannot be resolved
   using these rules.
 
+## Merged task cleanup (latest revision)
+
+- `TASK-MERGE <name>` validates and fast-forwards the target base branch, then
+  removes the merged task's worktree and branch by default.
+- `TASK-MERGE <name> --keep-worktree` preserves the worktree and branch for
+  inspection. Merged tasks release their registered host ports either way.
+- Run a merge that will remove its worktree from the source worktree. A merge
+  can still be previewed from the task worktree; use `--keep-worktree` to merge
+  there without deleting the current directory.
+- `TASK-MERGE <name> --dry-run` previews integration and cleanup, including
+  ignored files that will leave with the worktree.
+- Preserve task data and task-scoped Compose volumes by default. `--purge-data`
+  explicitly removes both during merge or named cleanup.
+- `TASK-CLEANUP <name-or-id>` removes one previously merged task.
+  `TASK-CLEANUP --merged` removes all merged tasks in the current project.
+  Run removal from the source worktree. Both support `--dry-run`; named cleanup
+  also supports `--purge-data`.
+- `TASK-CLEANUP` without a name continues to release records for missing
+  worktrees. `TASK-CANCEL` remains the operation for abandoned, unmerged tasks.
+- When worktree and branch cleanup succeeds but task data is retained, store a
+  retained-data record outside the active task list. Permit later removal with
+  `TASK-CLEANUP <name-or-id> --purge-data`.
+- Delete a merged branch only when its recorded revision is integrated into the
+  base branch. If the task changed after merging, keep its branch and require
+  the user to choose another cleanup path.
+
 Do not reintroduce superseded decisions during implementation.

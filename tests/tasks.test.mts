@@ -44,6 +44,7 @@ type Result = {
   data: string
   ports: Record<string, number>
   browserProfile: string
+  revision?: string
   error?: string
   editor?: string
   editorError?: string
@@ -319,7 +320,7 @@ test(
 )
 
 test(
-  'installs, finishes, validates again and fast-forwards only the tested revision',
+  'installs, finishes, validates, fast-forwards, and cleans the merged task',
   { skip: !wtAvailable },
   async t => {
     const { source, command, configure } = fixture(t)
@@ -347,8 +348,12 @@ test(
     await assert.rejects(command(source, 'MERGE', 'feature'), /exited with 1/)
     assert.equal(readFileSync(join(source, 'shared.txt'), 'utf8').trim(), 'base')
     configure({})
-    assert.equal((await command(source, 'MERGE', 'feature')).state, 'merged')
-    assert.equal(git(source, 'rev-parse', 'HEAD'), git(task.path, 'rev-parse', 'HEAD'))
+    const merged = await command(source, 'MERGE', 'feature')
+    assert.equal(merged.state, 'merged')
+    assert.ok(!existsSync(task.path))
+    assert.equal(git(source, 'branch', '--list', task.branch), '')
+    assert.equal((await command<Result[]>(source, 'LIST')).length, 0)
+    assert.equal(git(source, 'rev-parse', 'HEAD'), merged.revision)
   },
 )
 

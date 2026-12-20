@@ -205,7 +205,7 @@ function publishedPorts(output: string) {
   return ports
 }
 
-export async function compose(task: Task, action: 'up' | 'stop' | 'down') {
+export async function compose(task: Task, action: 'up' | 'stop' | 'down', purgeVolumes = false) {
   if (!task.compose) return
   const file = join(task.dir, 'compose.json')
   if (!existsSync(file)) return
@@ -254,7 +254,11 @@ export async function compose(task: Task, action: 'up' | 'stop' | 'down') {
       'docker',
       ...args,
       action,
-      ...(action === 'up' ? ['--detach'] : action === 'down' ? ['--remove-orphans'] : []),
+      ...(action === 'up'
+        ? ['--detach']
+        : action === 'down'
+          ? ['--remove-orphans', ...(purgeVolumes ? ['--volumes'] : [])]
+          : []),
     ],
     cwd,
     env,

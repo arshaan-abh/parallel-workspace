@@ -44,7 +44,7 @@ export type Task = {
   compose?: { ports: Record<string, number>; context: string; storage?: string }
   supervisor?: { port?: number; token: string }
 }
-export type Registry = { version: 1; tasks: Task[] }
+export type Registry = { version: 1; tasks: Task[]; retained?: Task[] }
 
 export const home = resolve(
   process.env.PARALLEL_WORKSPACE_HOME || join(homedir(), '.parallel-workspace'),
@@ -77,7 +77,11 @@ export async function locked<T>(action: (registry: Registry, save: () => void) =
     lock.exec('BEGIN IMMEDIATE')
     const path = join(home, 'registry.json')
     const registry = read<Registry>(path, { version: 1, tasks: [] })
-    if (registry.version !== 1 || !Array.isArray(registry.tasks))
+    if (
+      registry.version !== 1 ||
+      !Array.isArray(registry.tasks) ||
+      (registry.retained !== undefined && !Array.isArray(registry.retained))
+    )
       throw Error('Unsupported task registry')
     return await action(registry, () => write(path, registry))
   } finally {
@@ -392,11 +396,15 @@ export async function portAvailable(port: number) {
 
 export function portAllocator(registry: Registry, range: [number, number] = [41000, 49000]) {
   const owned = new Set(
-    registry.tasks.flatMap(task => [
-      ...Object.values(task.ports),
-      ...Object.values(task.compose?.ports ?? {}),
-      task.supervisor?.port,
-    ]),
+    registry.tasks.flatMap(task =>
+      task.state === 'merged'
+        ? []
+        : [
+            ...Object.values(task.ports),
+            ...Object.values(task.compose?.ports ?? {}),
+            task.supervisor?.port,
+          ],
+    ),
   )
   let next = range[0]
   return async () => {

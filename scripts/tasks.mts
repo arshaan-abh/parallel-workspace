@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { compose, composeFiles, prepareCompose } from './compose.mts'
 import { startServices, stopServices } from './services.mts'
@@ -58,16 +58,20 @@ const actions = {
   PAUSE: { flags: [], name: true, usage: 'Stop task services and keep its worktree' },
   FINISH: { flags: ['message', 'all'], name: true, usage: 'Validate and commit task changes' },
   MERGE: {
-    flags: ['dry-run'],
+    flags: ['dry-run', 'keep-worktree', 'purge-data'],
     name: true,
-    usage: 'Validate and fast-forward the local base branch',
+    usage: 'Validate, fast-forward the base branch, and clean up the merged task',
   },
   CANCEL: {
     flags: ['dry-run', 'discard'],
     name: true,
     usage: 'Remove a task worktree and keep its branch',
   },
-  CLEANUP: { flags: ['dry-run'], usage: 'Release services and ports for missing task worktrees' },
+  CLEANUP: {
+    flags: ['dry-run', 'merged', 'purge-data'],
+    name: 'optional',
+    usage: 'Clean up one merged task, all merged tasks in this project, or missing worktrees',
+  },
   DOCTOR: { flags: [], usage: 'Diagnose the environment and task registry' },
   UPDATE: {
     flags: ['apply'],
@@ -104,6 +108,9 @@ const options = {
   all: { type: 'boolean' },
   discard: { type: 'boolean' },
   'dry-run': { type: 'boolean' },
+  'keep-worktree': { type: 'boolean' },
+  'purge-data': { type: 'boolean' },
+  merged: { type: 'boolean' },
   apply: { type: 'boolean' },
 } as const
 const cwd = process.cwd()
@@ -114,12 +121,12 @@ const json = args
 
 function help() {
   return Object.entries(actions)
-    .map(
-      ([name, action]) =>
-        `TASK-${name}${'name' in action ? (action.name === true ? ' <name>' : ' [name]') : ''}${
-          'command' in action ? ' -- <command> [args...]' : ''
-        }\n  ${action.usage}`,
-    )
+    .map(([name, action]) => {
+      const args = 'name' in action ? (action.name === true ? ' <name>' : ' [name]') : ''
+      const flags = action.flags.map(flag => ` [--${flag}]`).join('')
+      const command = 'command' in action ? ' -- <command> [args...]' : ''
+      return `TASK-${name}${args}${flags}${command}\n  ${action.usage}`
+    })
     .join('\n')
 }
 
@@ -147,6 +154,7 @@ function select(registry: Registry, name: string) {
 
 function taskState(task: Task) {
   return {
+    id: task.id,
     name: task.name,
     project: task.project,
     branch: task.branch,
@@ -230,9 +238,173 @@ function ensureManaged(task: Task) {
   verify(task)
 }
 
-async function stop(task: Task, action: 'stop' | 'down' = 'stop') {
+async function stop(task: Task, action: 'stop' | 'down' = 'stop', purgeVolumes = false) {
   await stopServices(task)
-  if (!task.skipCompose || action === 'down') await compose(task, action)
+  if (!task.skipCompose || action === 'down') await compose(task, action, purgeVolumes)
+}
+
+function ignoredFiles(task: Task) {
+  if (!existsSync(task.path)) return []
+  return git(
+    task.path,
+    'ls-files',
+    '--others',
+    '--ignored',
+    '--exclude-standard',
+    '--directory',
+    '-z',
+  )
+    .split('\0')
+    .filter(Boolean)
+}
+
+function cleanupTarget(task: Task, trees = worktrees(cwd)) {
+  const target = trees.find(tree => tree.branch === task.base && !samePath(tree.path, task.path))
+  if (!target) throw Error(`Check out ${task.base} in another worktree first`)
+  return target.path
+}
+
+function cleanupTargetFor(task: Task) {
+  for (const source of [task.source, cwd]) {
+    if (!existsSync(source)) continue
+    try {
+      if (samePath(repo(source).project, task.project))
+        return cleanupTarget(task, worktrees(source))
+    } catch {
+      // Try the next accessible worktree.
+    }
+  }
+  throw Error(`No accessible worktree for the base branch ${task.base}`)
+}
+
+function assertMergedCleanup(task: Task, target: string) {
+  if (task.state !== 'merged' || !task.finished)
+    throw Error(`Task ${task.name} is not a recorded merged task`)
+  if (existsSync(task.path)) {
+    verify(task)
+    requireClean(task.path)
+    if (ref(task.path) !== task.finished)
+      throw Error(`Task ${task.name} changed after merging. Preserve it with TASK-CANCEL.`)
+  }
+  const base = baseRef(target, task.base)
+  if (probeGit(target, 'merge-base', '--is-ancestor', task.finished, base).status !== 0)
+    throw Error(`Task ${task.name} is not fully integrated into ${task.base}`)
+  const branch = probeGit(target, 'show-ref', '--verify', '--quiet', `refs/heads/${task.branch}`)
+  if (branch.status !== 0 && branch.status !== 1) throw Error(branch.stderr.trim())
+  if (branch.status === 0 && ref(target, `refs/heads/${task.branch}`) !== task.finished)
+    throw Error(`Task branch ${task.branch} advanced after merging. Preserve it with TASK-CANCEL.`)
+}
+
+function cleanupPreview(task: Task, purgeData = false, target?: string) {
+  const present = existsSync(task.path)
+  let blockedReason: string | undefined
+  if (target && task.state === 'merged') {
+    try {
+      assertMergedCleanup(task, target)
+    } catch (error) {
+      blockedReason = String(error)
+    }
+  }
+  if (purgeData) {
+    try {
+      taskDataPath(task)
+    } catch (error) {
+      blockedReason ??= String(error)
+    }
+  }
+  return {
+    ...taskState(task),
+    dryRun: true,
+    cleaned: false,
+    dirty: present ? dirty(task.path) : false,
+    cleanup: {
+      worktree: present ? 'remove' : 'already-removed',
+      branch: 'delete-if-integrated',
+      ignoredFiles: ignoredFiles(task),
+      taskData: purgeData ? 'purge' : 'retain',
+      composeVolumes: purgeData ? 'purge' : 'retain',
+      blockedReason,
+    },
+  }
+}
+
+function taskDataPath(task: Task) {
+  const tasksRoot = resolve(home, 'tasks')
+  const dir = resolve(task.dir)
+  if (!samePath(dirname(dir), tasksRoot) || basename(dir) !== task.id)
+    throw Error(`Refusing to remove unexpected task data path ${task.dir}`)
+  if (!samePath(task.path, join(dir, 'worktree')))
+    throw Error(`Refusing to remove unexpected task worktree path ${task.path}`)
+  if (existsSync(dir)) {
+    const root = realpathSync.native(tasksRoot)
+    const actual = realpathSync.native(dir)
+    if (!inside(root, actual) || !samePath(dirname(actual), root) || basename(actual) !== task.id)
+      throw Error(`Refusing to remove task data outside ${tasksRoot}`)
+  }
+  return dir
+}
+
+function removeTaskData(task: Task) {
+  rmSync(taskDataPath(task), { recursive: true, force: true })
+}
+
+async function cleanupMergedTask(
+  task: Task,
+  target: string,
+  registry: Registry,
+  save: () => void,
+  purgeData = false,
+) {
+  if (inside(task.path, cwd))
+    throw Error(`Run task cleanup from the source worktree, outside ${task.path}`)
+  assertMergedCleanup(task, target)
+  if (purgeData) taskDataPath(task)
+  const ignored = ignoredFiles(task)
+  await stop(task, 'down', purgeData)
+  if (existsSync(task.path)) {
+    if (inside(task.path, process.cwd())) process.chdir(target)
+    wt(
+      target,
+      'remove',
+      '--foreground',
+      '--no-hooks',
+      '--no-delete-branch',
+      ...(ignored.length ? ['--force'] : []),
+      task.path,
+    )
+  }
+  const branch = probeGit(target, 'show-ref', '--verify', '--quiet', `refs/heads/${task.branch}`)
+  if (branch.status === 0) git(target, 'branch', '-d', task.branch)
+  else if (branch.status !== 1) throw Error(branch.stderr.trim())
+  if (purgeData) removeTaskData(task)
+  else {
+    registry.retained ??= []
+    registry.retained.push(task)
+  }
+  delete task.error
+  registry.tasks.splice(registry.tasks.indexOf(task), 1)
+  save()
+  return {
+    worktreeRemoved: true,
+    branchDeleted: true,
+    ignoredFilesRemoved: ignored,
+    taskDataPurged: purgeData,
+    taskDataRetained: !purgeData,
+    composeVolumesPurged: purgeData,
+  }
+}
+
+function cleanupSelection(registry: Registry, key: string) {
+  const { project } = repo(cwd)
+  const candidates = [...registry.tasks, ...(registry.retained ?? [])].filter(
+    task => samePath(task.project, project) && (task.name === key || task.id === key),
+  )
+  if (candidates.length > 1)
+    throw Error(
+      `Task selector ${key} is ambiguous. Retry with one of these task IDs: ${candidates.map(task => task.id).join(', ')}`,
+    )
+  if (!candidates.length) throw Error(`Task ${key} was not found in this repository`)
+  return candidates[0]
 }
 
 async function start(task: Task, registry: Registry, save: () => void) {
@@ -363,11 +535,14 @@ async function diagnose(registry: Registry) {
     } catch (error) {
       diagnostics.push(String(error))
     }
-    const ports = [
-      ...Object.values(task.ports),
-      ...Object.values(task.compose?.ports ?? {}),
-      ...(task.supervisor?.port ? [task.supervisor.port] : []),
-    ]
+    const ports =
+      task.state === 'merged'
+        ? []
+        : [
+            ...Object.values(task.ports),
+            ...Object.values(task.compose?.ports ?? {}),
+            ...(task.supervisor?.port ? [task.supervisor.port] : []),
+          ]
     for (const port of ports) {
       const owner = owners.get(port)
       if (owner) diagnostics.push(`Port ${port} is also reserved by ${owner}`)
@@ -411,6 +586,14 @@ async function main() {
   if (name) requireName(name)
   if (values['skip-compose'] && values['with-compose'])
     throw Error('Choose either --skip-compose or --with-compose')
+  if (action === 'MERGE' && values['keep-worktree'] && values['purge-data'])
+    throw Error('Choose either --keep-worktree or --purge-data')
+  if (
+    action === 'CLEANUP' &&
+    ((values.merged && (name || values['purge-data'])) || (values['purge-data'] && !name))
+  ) {
+    throw Error('Use TASK-CLEANUP <name-or-id> --purge-data, or TASK-CLEANUP --merged')
+  }
 
   if (action === 'RUN' || action === 'BROWSER') {
     const task = await locked(async registry => {
@@ -453,18 +636,89 @@ async function main() {
       return { ...report, project: diagnoseProject(), tasks: await diagnose(registry) }
     }
     if (action === 'CLEANUP') {
+      if (name) {
+        const task = cleanupSelection(registry, name)
+        const active = registry.tasks.includes(task)
+        if (!active) {
+          if (values['dry-run']) return cleanupPreview(task, Boolean(values['purge-data']))
+          if (!values['purge-data']) {
+            return {
+              ...taskState(task),
+              cleaned: true,
+              worktreeRemoved: true,
+              branchDeleted: true,
+              taskDataRetained: true,
+              purgeHint: `TASK-CLEANUP ${task.id} --purge-data`,
+            }
+          }
+          taskDataPath(task)
+          await stop(task, 'down', true)
+          removeTaskData(task)
+          delete task.error
+          registry.retained?.splice(registry.retained.indexOf(task), 1)
+          save()
+          return { ...taskState(task), cleaned: true, taskDataPurged: true }
+        }
+        if (task.state !== 'merged')
+          throw Error(
+            `TASK-CLEANUP only removes merged tasks. Use TASK-CANCEL for ${task.state} tasks.`,
+          )
+        const target = cleanupTarget(task)
+        if (values['dry-run']) return cleanupPreview(task, Boolean(values['purge-data']), target)
+        const cleanup = await cleanupMergedTask(
+          task,
+          target,
+          registry,
+          save,
+          Boolean(values['purge-data']),
+        )
+        return { ...taskState(task), cleaned: true, cleanup }
+      }
+      if (values.merged) {
+        const current = repo(cwd)
+        const tasks = registry.tasks.filter(
+          task => samePath(task.project, current.project) && task.state === 'merged',
+        )
+        if (tasks.some(task => inside(task.path, cwd)))
+          throw Error('Run TASK-CLEANUP --merged from the source worktree')
+        const results = []
+        for (const task of tasks) {
+          try {
+            if (values['dry-run']) results.push(cleanupPreview(task, false, cleanupTarget(task)))
+            else {
+              const cleanup = await cleanupMergedTask(task, cleanupTarget(task), registry, save)
+              results.push({ ...taskState(task), cleaned: true, cleanup })
+            }
+          } catch (error) {
+            results.push({ ...taskState(task), error: String(error), cleaned: false })
+          }
+        }
+        return results
+      }
       const candidates = registry.tasks.filter(
         task => !existsSync(task.path) && existsSync(task.project),
       )
       const results = []
       for (const task of candidates) {
         try {
-          if (!values['dry-run']) {
-            await stop(task, 'down')
-            registry.tasks.splice(registry.tasks.indexOf(task), 1)
-            save()
+          if (values['dry-run']) {
+            results.push(
+              task.state === 'merged'
+                ? cleanupPreview(task, false, cleanupTargetFor(task))
+                : { ...taskState(task), dryRun: true, cleaned: false },
+            )
+            continue
           }
-          results.push({ ...taskState(task), cleaned: !values['dry-run'] })
+          if (task.state === 'merged') {
+            const target = cleanupTargetFor(task)
+            const cleanup = await cleanupMergedTask(task, target, registry, save)
+            results.push({ ...taskState(task), cleaned: true, cleanup })
+            continue
+          }
+          await stop(task, 'down')
+          registry.tasks.splice(registry.tasks.indexOf(task), 1)
+          save()
+          results.push({ ...taskState(task), cleaned: true })
         } catch (error) {
           results.push({ ...taskState(task), error: String(error), cleaned: false })
         }
@@ -690,7 +944,35 @@ async function main() {
         ) {
           throw Error('The base branch advanced. Run TASK-SYNC and TASK-FINISH.')
         }
-        if (values['dry-run']) return { ...taskState(task), target, dryRun: true }
+        if (values['dry-run']) {
+          let cleanupBlockedReason: string | undefined
+          if (values['purge-data']) {
+            try {
+              taskDataPath(task)
+            } catch (error) {
+              cleanupBlockedReason = String(error)
+            }
+          }
+          return {
+            ...taskState(task),
+            target,
+            dryRun: true,
+            cleanup: {
+              worktree: values['keep-worktree'] ? 'keep' : 'remove',
+              branch: values['keep-worktree'] ? 'keep' : 'delete-after-merge',
+              ignoredFiles: values['keep-worktree'] ? [] : ignoredFiles(task),
+              taskData: values['purge-data'] ? 'purge' : 'retain',
+              composeVolumes: values['purge-data'] ? 'purge' : 'retain',
+              ports: 'release-after-merge',
+              blockedReason: cleanupBlockedReason,
+            },
+          }
+        }
+        if (!values['keep-worktree'] && inside(task.path, cwd))
+          throw Error(
+            'Run TASK-MERGE from the source worktree for automatic cleanup, or pass --keep-worktree',
+          )
+        if (values['purge-data']) taskDataPath(task)
         const check = config(task.project).check ?? stack(task.path).check
         if (!check) throw Error('Configure a validation command before merging')
         try {
@@ -706,6 +988,27 @@ async function main() {
           throw Error('A task or target revision changed during validation')
         git(target, 'merge', '--ff-only', task.finished)
         task.state = 'merged'
+        delete task.error
+        save()
+        if (values['keep-worktree'])
+          return {
+            ...taskState(task),
+            cleanup: { worktreeRetained: true, branchRetained: true, portsReleased: true },
+          }
+        try {
+          const cleanup = await cleanupMergedTask(
+            task,
+            target,
+            registry,
+            save,
+            Boolean(values['purge-data']),
+          )
+          return { ...taskState(task), cleanup }
+        } catch (error) {
+          throw Error(
+            `Merge completed, but task cleanup failed: ${String(error)}. Retry with TASK-CLEANUP ${task.name}.`,
+          )
+        }
       }
       delete task.error
       save()
