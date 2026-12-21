@@ -69,9 +69,9 @@ const actions = {
     usage: 'Remove a task worktree and keep its branch',
   },
   CLEANUP: {
-    flags: ['dry-run', 'merged', 'purge-data'],
+    flags: ['dry-run', 'merged', 'purge-data', 'keep-data'],
     name: 'optional',
-    usage: 'Clean up one merged task, all merged tasks in this project, or missing worktrees',
+    usage: 'Clean up merged task resources or missing worktree records',
   },
   DOCTOR: { flags: [], usage: 'Diagnose the environment and task registry' },
   UPDATE: {
@@ -111,6 +111,7 @@ const options = {
   'dry-run': { type: 'boolean' },
   'keep-worktree': { type: 'boolean' },
   'purge-data': { type: 'boolean' },
+  'keep-data': { type: 'boolean' },
   merged: { type: 'boolean' },
   apply: { type: 'boolean' },
 } as const
@@ -396,6 +397,35 @@ async function cleanupMergedTask(
   }
 }
 
+async function cleanupRetainedTask(
+  task: Task,
+  registry: Registry,
+  save: () => void,
+  purgeData: boolean,
+) {
+  if (!purgeData)
+    return {
+      worktreeRemoved: true,
+      branchDeleted: true,
+      taskDataPurged: false,
+      taskDataRetained: true,
+      composeVolumesPurged: false,
+    }
+  taskDataPath(task)
+  await stop(task, 'down', true)
+  removeTaskData(task)
+  registry.retained = (registry.retained ?? []).filter(retained => retained.id !== task.id)
+  save()
+  releasePorts(task.id)
+  return {
+    worktreeRemoved: true,
+    branchDeleted: true,
+    taskDataPurged: true,
+    taskDataRetained: false,
+    composeVolumesPurged: true,
+  }
+}
+
 function cleanupSelection(registry: Registry, key: string) {
   const { project } = repo(cwd)
   const candidates = [...registry.tasks, ...(registry.retained ?? [])].filter(
@@ -592,9 +622,13 @@ async function main() {
     throw Error('Choose either --keep-worktree or --purge-data')
   if (
     action === 'CLEANUP' &&
-    ((values.merged && (name || values['purge-data'])) || (values['purge-data'] && !name))
+    ((values.merged && name) ||
+      (values['keep-data'] && values['purge-data']) ||
+      ((values['keep-data'] || values['purge-data']) && !name && !values.merged))
   ) {
-    throw Error('Use TASK-CLEANUP <name-or-id> --purge-data, or TASK-CLEANUP --merged')
+    throw Error(
+      'Use TASK-CLEANUP <name-or-id> or TASK-CLEANUP --merged; choose only one of --keep-data and --purge-data',
+    )
   }
 
   if (action === 'RUN' || action === 'BROWSER') {
@@ -638,57 +672,49 @@ async function main() {
       return { ...report, project: diagnoseProject(), tasks: await diagnose(registry) }
     }
     if (action === 'CLEANUP') {
+      const purgeData = Boolean(values['purge-data']) || !values['keep-data']
       if (name) {
         const task = cleanupSelection(registry, name)
         const active = registry.tasks.includes(task)
         if (!active) {
-          if (values['dry-run']) return cleanupPreview(task, Boolean(values['purge-data']))
-          if (!values['purge-data']) {
-            return {
-              ...taskState(task),
-              cleaned: true,
-              worktreeRemoved: true,
-              branchDeleted: true,
-              taskDataRetained: true,
-              purgeHint: `TASK-CLEANUP ${task.id} --purge-data`,
-            }
-          }
-          taskDataPath(task)
-          await stop(task, 'down', true)
-          removeTaskData(task)
-          delete task.error
-          registry.retained?.splice(registry.retained.indexOf(task), 1)
-          save()
-          return { ...taskState(task), cleaned: true, taskDataPurged: true }
+          if (values['dry-run']) return cleanupPreview(task, purgeData)
+          const cleanup = await cleanupRetainedTask(task, registry, save, purgeData)
+          return { ...taskState(task), cleaned: true, cleanup }
         }
         if (task.state !== 'merged')
           throw Error(
             `TASK-CLEANUP only removes merged tasks. Use TASK-CANCEL for ${task.state} tasks.`,
           )
         const target = cleanupTarget(task)
-        if (values['dry-run']) return cleanupPreview(task, Boolean(values['purge-data']), target)
-        const cleanup = await cleanupMergedTask(
-          task,
-          target,
-          registry,
-          save,
-          Boolean(values['purge-data']),
-        )
+        if (values['dry-run']) return cleanupPreview(task, purgeData, target)
+        const cleanup = await cleanupMergedTask(task, target, registry, save, purgeData)
         return { ...taskState(task), cleaned: true, cleanup }
       }
       if (values.merged) {
         const current = repo(cwd)
-        const tasks = registry.tasks.filter(
+        const activeTasks = registry.tasks.filter(
           task => samePath(task.project, current.project) && task.state === 'merged',
         )
-        if (tasks.some(task => inside(task.path, cwd)))
+        const retainedTasks = (registry.retained ?? []).filter(
+          task => samePath(task.project, current.project) && task.state === 'merged',
+        )
+        if (activeTasks.some(task => inside(task.path, cwd)))
           throw Error('Run TASK-CLEANUP --merged from the source worktree')
         const results = []
-        for (const task of tasks) {
+        for (const task of [...activeTasks, ...retainedTasks]) {
           try {
-            if (values['dry-run']) results.push(cleanupPreview(task, false, cleanupTarget(task)))
+            if (values['dry-run'])
+              results.push(
+                cleanupPreview(
+                  task,
+                  purgeData,
+                  registry.tasks.includes(task) ? cleanupTarget(task) : undefined,
+                ),
+              )
             else {
-              const cleanup = await cleanupMergedTask(task, cleanupTarget(task), registry, save)
+              const cleanup = registry.tasks.includes(task)
+                ? await cleanupMergedTask(task, cleanupTarget(task), registry, save, purgeData)
+                : await cleanupRetainedTask(task, registry, save, purgeData)
               results.push({ ...taskState(task), cleaned: true, cleanup })
             }
           } catch (error) {

@@ -409,21 +409,28 @@ test(
     assert.equal((await command<Result[]>(source, 'LIST')).length, 0)
     assert.equal(git(source, 'rev-parse', 'HEAD'), merged.revision)
     assert.ok(existsSync(task.data))
-    const preview = await command<{ cleanup: { taskData: string } }>(
+    const preview = await command<{ cleanup: { taskData: string; composeVolumes: string } }>(
+      source,
+      'CLEANUP',
+      task.name,
+      '--dry-run',
+    )
+    assert.equal(preview.cleanup.taskData, 'purge')
+    assert.equal(preview.cleanup.composeVolumes, 'purge')
+    const aliasPreview = await command<{ cleanup: { taskData: string } }>(
       source,
       'CLEANUP',
       task.name,
       '--dry-run',
       '--purge-data',
     )
-    assert.equal(preview.cleanup.taskData, 'purge')
-    const cleanup = await command<{ taskDataPurged: boolean }>(
+    assert.equal(aliasPreview.cleanup.taskData, 'purge')
+    const cleanup = await command<{ cleanup: { taskDataPurged: boolean } }>(
       source,
       'CLEANUP',
       task.name,
-      '--purge-data',
     )
-    assert.equal(cleanup.taskDataPurged, true)
+    assert.equal(cleanup.cleanup.taskDataPurged, true)
     assert.ok(!existsSync(task.data))
   },
 )
@@ -441,21 +448,33 @@ test(
     assert.equal(merged.state, 'merged')
     assert.ok(existsSync(task.path))
     assert.ok(git(source, 'branch', '--list', task.branch).trim().endsWith(task.branch))
-    const preview = await command<Array<{ cleaned: boolean; cleanup: { worktree: string } }>>(
-      source,
-      'CLEANUP',
-      '--merged',
-      '--dry-run',
-    )
+    const preview = await command<
+      Array<{
+        cleaned: boolean
+        cleanup: { worktree: string; taskData: string; composeVolumes: string }
+      }>
+    >(source, 'CLEANUP', '--merged', '--dry-run')
     assert.equal(preview.length, 1)
     assert.equal(preview[0].cleaned, false)
     assert.equal(preview[0].cleanup.worktree, 'remove')
-    const cleanup = await command<Array<{ cleaned: boolean }>>(source, 'CLEANUP', '--merged')
+    assert.equal(preview[0].cleanup.taskData, 'purge')
+    assert.equal(preview[0].cleanup.composeVolumes, 'purge')
+    const cleanup = await command<
+      Array<{ cleaned: boolean; cleanup: { taskDataRetained: boolean } }>
+    >(source, 'CLEANUP', '--merged', '--keep-data')
     assert.equal(cleanup.length, 1)
     assert.equal(cleanup[0].cleaned, true)
+    assert.equal(cleanup[0].cleanup.taskDataRetained, true)
     assert.ok(!existsSync(task.path))
     assert.equal(git(source, 'branch', '--list', task.branch), '')
     assert.ok(existsSync(task.data))
+    const dataCleanup = await command<
+      Array<{ cleaned: boolean; cleanup: { taskDataPurged: boolean } }>
+    >(source, 'CLEANUP', '--merged')
+    assert.equal(dataCleanup.length, 1)
+    assert.equal(dataCleanup[0].cleaned, true)
+    assert.equal(dataCleanup[0].cleanup.taskDataPurged, true)
+    assert.ok(!existsSync(task.data))
   },
 )
 
@@ -729,7 +748,7 @@ test(
     skip: !wtAvailable || !process.env.PARALLEL_WORKSPACE_TEST_COMPOSE,
   },
   async t => {
-    const { source, command } = fixture(t)
+    const { source, command, configure } = fixture(t)
     const model =
       'services:\n  web:\n    image: nginx:alpine\n    ports: ["8080:80"]\n' +
       '    volumes: ["data:/usr/share/nginx/html"]\nvolumes:\n  data:\n    name: shared-name\n'
@@ -809,6 +828,38 @@ test(
     assert.equal(readFileSync(join(source, 'compose.override.yaml'), 'utf8'), override)
     for (const volume of volumes)
       execFileSync('docker', ['volume', 'inspect', volume], { stdio: 'pipe' })
+
+    configure({ check: ['node', '-e', ''] })
+    const cleanupTask = await command(source, 'START', 'clean')
+    assert.ok(cleanupTask.compose)
+    const cleanupVolume = `${cleanupTask.compose.project}_data`
+    volumes.add(cleanupVolume)
+    writeFileSync(join(cleanupTask.path, 'cleanup.txt'), 'cleanup test\n')
+    await command(
+      cleanupTask.path,
+      'FINISH',
+      cleanupTask.name,
+      '--all',
+      '--message',
+      'Cleanup test',
+    )
+    await command(source, 'MERGE', cleanupTask.name)
+    execFileSync('docker', ['volume', 'inspect', cleanupVolume], { stdio: 'pipe' })
+    const cleanupPreview = await command<{
+      cleanup: { taskData: string; composeVolumes: string }
+    }>(source, 'CLEANUP', cleanupTask.name, '--dry-run')
+    assert.equal(cleanupPreview.cleanup.taskData, 'purge')
+    assert.equal(cleanupPreview.cleanup.composeVolumes, 'purge')
+    const cleaned = await command<{ cleanup: { composeVolumesPurged: boolean } }>(
+      source,
+      'CLEANUP',
+      cleanupTask.name,
+    )
+    assert.equal(cleaned.cleanup.composeVolumesPurged, true)
+    assert.throws(() =>
+      execFileSync('docker', ['volume', 'inspect', cleanupVolume], { stdio: 'pipe' }),
+    )
+    volumes.delete(cleanupVolume)
 
     writeFileSync(
       join(source, 'compose.yaml'),
