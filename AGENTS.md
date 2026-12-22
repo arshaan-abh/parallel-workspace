@@ -1,9 +1,3 @@
 # Project Instructions
 
-## Specification
-
-Read and follow [docs/SPECIFICATION.md](docs/SPECIFICATION.md) before planning or implementing any changes.
-
-Treat it as the source of truth for project requirements, architecture, and intended behavior.
-
-If requirements are ambiguous or conflicting, ask for clarification before proceeding.
+Use [README.md](README.md) for current user-facing commands and configuration. Follow the main [skill](SKILL.md) and its relevant companion reference for agent workflows. Follow existing code patterns when implementing changes.
