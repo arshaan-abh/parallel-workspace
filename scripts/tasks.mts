@@ -335,7 +335,7 @@ function taskDataPath(task: Task) {
   const dir = resolve(task.dir)
   if (!samePath(dirname(dir), tasksRoot) || basename(dir) !== task.id)
     throw Error(`Refusing to remove unexpected task data path ${task.dir}`)
-  if (!samePath(task.path, join(dir, 'worktree')))
+  if (!samePath(task.path, join(dir, task.name)))
     throw Error(`Refusing to remove unexpected task worktree path ${task.path}`)
   if (existsSync(dir)) {
     const root = realpathSync.native(tasksRoot)
@@ -458,12 +458,19 @@ async function activate(task: Task, registry: Registry, save: () => void, skipCo
   if (!existsSync(task.path)) {
     if (task.state !== 'starting') throw Error(`Task worktree is missing at ${task.path}`)
     const source = worktrees(cwd).find(tree => samePath(tree.path, task.source))?.path ?? cwd
+    const branchWorktree = worktrees(source).find(tree => tree.branch === task.branch)
+    if (branchWorktree && !samePath(branchWorktree.path, task.path))
+      throw Error(
+        `Task branch ${task.branch} is already checked out at ${branchWorktree.path}. Choose a different task name or resume its registered task.`,
+      )
     const base = baseRef(source, task.base)
-    if (
-      probeGit(source, 'show-ref', '--verify', '--quiet', `refs/heads/${task.branch}`).status === 0
-    ) {
-      wt(source, 'switch', '--path', task.path, '--no-cd', '--no-hooks', task.branch)
-    } else {
+    const branch = probeGit(source, 'show-ref', '--verify', '--quiet', `refs/heads/${task.branch}`)
+    if (branch.status === 0)
+      throw Error(
+        `Task branch ${task.branch} already exists. Choose a different task name or resume its registered task.`,
+      )
+    if (branch.status !== 1) throw Error(branch.stderr.trim())
+    try {
       wt(
         source,
         'switch',
@@ -476,6 +483,24 @@ async function activate(task: Task, registry: Registry, save: () => void, skipCo
         '--no-hooks',
         task.branch,
       )
+    } catch (error) {
+      const competingWorktree = worktrees(source).find(tree => tree.branch === task.branch)
+      if (competingWorktree)
+        throw Error(
+          `Task branch ${task.branch} is already checked out at ${competingWorktree.path}. Choose a different task name or resume its registered task.`,
+        )
+      const competingBranch = probeGit(
+        source,
+        'show-ref',
+        '--verify',
+        '--quiet',
+        `refs/heads/${task.branch}`,
+      )
+      if (competingBranch.status === 0)
+        throw Error(
+          `Task branch ${task.branch} already exists. Choose a different task name or resume its registered task.`,
+        )
+      throw error
     }
   }
   verify(task)
@@ -773,10 +798,23 @@ async function main() {
       const cfg = config(current.project)
       const base = values.base ?? cfg.base ?? git(source, 'symbolic-ref', '--short', 'HEAD')
       baseRef(source, base)
+      const branch = `task/${name}`
+      const existingBranch = probeGit(
+        source,
+        'show-ref',
+        '--verify',
+        '--quiet',
+        `refs/heads/${branch}`,
+      )
+      if (existingBranch.status === 0)
+        throw Error(
+          `Task branch ${branch} already exists. Choose a different task name or resolve the existing branch before starting.`,
+        )
+      if (existingBranch.status !== 1) throw Error(existingBranch.stderr.trim())
       worktrunk(source)
       const id = randomUUID().replaceAll('-', '')
       const dir = join(home, 'tasks', id)
-      const path = join(dir, 'worktree')
+      const path = join(dir, name)
       if (inside(source, path))
         throw Error('The registry directory must be outside the project worktree')
       const task: Task = {
@@ -785,7 +823,7 @@ async function main() {
         project: current.project,
         source,
         path,
-        branch: `task/${name}-${id.slice(0, 12)}`,
+        branch,
         base,
         dir,
         ports: {},
