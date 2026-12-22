@@ -221,6 +221,7 @@ test(
       installed = discovered
     }
     for (const companion of [
+      'skills/parallel-workspace-task-lifecycle/SKILL.md',
       'upstream/worktrunk/SKILL.md',
       'upstream/worktrunk/reference/troubleshooting.md',
       'upstream/docker-compose-patterns/SKILL.md',
