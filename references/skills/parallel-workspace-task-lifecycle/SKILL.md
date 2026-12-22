@@ -1,6 +1,6 @@
 ---
 name: parallel-workspace-task-lifecycle
-description: Start, resume, inspect, synchronize, finish, merge, cancel, or clean up a registered parallel-workspace task.
+description: Start, resume, assign, inspect, synchronize, finish, merge, cancel, or clean up a registered parallel-workspace task.
 ---
 
 # Task lifecycle
@@ -12,6 +12,7 @@ Read this guide only when the user asks to start or operate a task. Keep the act
 1. Check whether the current directory is already the registered task for the requested work. If it is, run `TASK-CHECK <name>` there and continue; do not create a nested task. If handing it to another agent, provide its path and say it is already active.
 2. Before starting a new task, inspect the task goal, project instructions, `parallel-workspace.json`, stack scripts, and Compose setup. Use these to choose options where the user left them open. Explicit user choices take precedence.
    - If the user omitted a task name, derive a short slug from the goal and check `TASK-STATUS` for a matching task. Also check whether an explicitly named task already exists. Reuse a matching active task by switching to its path and running `TASK-CHECK`; resume a matching paused or interrupted task. Choose a different name if the existing task with that name is unrelated.
+   - Owner labels are optional. Pass `--owner <label>` only when the user gives one; don't infer an owner. The label is descriptive metadata and doesn't start or contact an agent.
    - Use the configured base or runner default unless the user or project selects another base.
    - Compose starts automatically when enabled and Docker is available. Use `--skip-compose` when the task does not need Compose or the setup cannot be isolated safely. If a required service cannot start safely, look for a project-supported isolated alternative or report the task blocked before editing. When the task relies on Compose, use `TASK-DOCTOR` to check Docker availability; don't assume services started or skip them only because Docker is unavailable.
    - Add `--open` when the user asks for an editor window or the project workflow calls for one.
@@ -25,6 +26,7 @@ Review unfamiliar installer, check, and service commands before running them on 
 ## Inspect and work in a task
 
 - `TASK-LIST` shows tasks across projects. `TASK-STATUS [name]` shows task resources and file overlap; without a name, run it from the source worktree to list that repository's tasks.
+- Owner labels appear in `TASK-LIST` and `TASK-STATUS`. Use `TASK-ASSIGN <name> --owner <label>` to set or change one, or `TASK-ASSIGN <name> --clear` to remove it. Run the command from any worktree in the task's repository.
 - Run `TASK-CHECK <name>` from the assigned worktree before editing. Run `TASK-RUN <name> -- <program> [args...]` or `TASK-BROWSER <name> [--wait] -- <chromium-executable> [args...]` there for authorized commands with the task's environment and browser profile. Use the reported Compose host ports for service connections.
 - `TASK-SYNC <name>` brings base changes into the task. With `--fetch`, it fetches and merges the base branch's configured upstream. Inspect and resolve conflicts in the task worktree.
 - `TASK-PAUSE <name>` stops services while retaining the worktree, ports, and data.

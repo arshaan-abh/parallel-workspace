@@ -4,7 +4,7 @@ The main [parallel-workspace skill](../SKILL.md) loads these instructions on dem
 
 | Companion                                                               | When to use it                                                                                                 |
 | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| [Task lifecycle](skills/parallel-workspace-task-lifecycle/SKILL.md)     | Start, resume, inspect, synchronize, finish, merge, cancel, or clean up a registered task.                     |
+| [Task lifecycle](skills/parallel-workspace-task-lifecycle/SKILL.md)     | Start, resume, assign, inspect, synchronize, finish, merge, cancel, or clean up a registered task.             |
 | [Worktrunk](upstream/worktrunk/SKILL.md)                                | Diagnose Worktrunk targeting, configuration, or shell integration. Start with `TASK-DOCTOR` for managed tasks. |
 | [Docker Compose Patterns](upstream/docker-compose-patterns/SKILL.md)    | Author or review a target project's Compose configuration when that project uses Docker.                       |
 | [Service setup](skills/parallel-workspace-service-setup/SKILL.md)       | Configure task-owned services, ports, and development data using repository settings.                          |

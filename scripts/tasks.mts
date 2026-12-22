@@ -36,9 +36,9 @@ import type { Command, Registry, Task } from './runtime.mts'
 
 const actions = {
   START: {
-    flags: ['base', 'open', 'skip-compose'],
+    flags: ['base', 'open', 'skip-compose', 'owner'],
     name: true,
-    usage: 'Create an isolated task worktree',
+    usage: 'Create an isolated task worktree and optionally set its owner',
   },
   RESUME: {
     flags: ['open', 'skip-compose', 'with-compose'],
@@ -50,6 +50,11 @@ const actions = {
     flags: [],
     name: 'optional',
     usage: 'Show task status, resources, and overlapping files',
+  },
+  ASSIGN: {
+    flags: ['owner', 'clear'],
+    name: true,
+    usage: 'Set or clear a task owner label',
   },
   SYNC: {
     flags: ['fetch'],
@@ -100,6 +105,7 @@ type Action = keyof typeof actions
 const options = {
   json: { type: 'boolean' },
   base: { type: 'string' },
+  owner: { type: 'string' },
   open: { type: 'boolean' },
   'skip-compose': { type: 'boolean' },
   'with-compose': { type: 'boolean' },
@@ -114,18 +120,22 @@ const options = {
   'keep-data': { type: 'boolean' },
   merged: { type: 'boolean' },
   apply: { type: 'boolean' },
+  clear: { type: 'boolean' },
 } as const
 const cwd = process.cwd()
 const args = process.argv.slice(2)
 const json = args
   .slice(0, args.includes('--') ? args.indexOf('--') : args.length)
   .includes('--json')
+const valueFlags = new Set(['base', 'message', 'owner'])
 
 function help() {
   return Object.entries(actions)
     .map(([name, action]) => {
       const args = 'name' in action ? (action.name === true ? ' <name>' : ' [name]') : ''
-      const flags = action.flags.map(flag => ` [--${flag}]`).join('')
+      const flags = action.flags
+        .map(flag => ` [--${flag}${valueFlags.has(flag) ? ' <value>' : ''}]`)
+        .join('')
       const command = 'command' in action ? ' -- <command> [args...]' : ''
       return `TASK-${name}${args}${flags}${command}\n  ${action.usage}`
     })
@@ -136,6 +146,16 @@ function requireName(name: string) {
   if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(name)) {
     throw Error('Use a task name with 1–48 lowercase letters, digits, or hyphens')
   }
+}
+
+function ownerLabel(value: string) {
+  const label = value.trim()
+  const hasControl = [...label].some(
+    character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+  )
+  if (!label || label.length > 80 || hasControl)
+    throw Error('Owner labels must contain 1–80 printable characters')
+  return label
 }
 
 function baseRef(path: string, branch: string) {
@@ -162,6 +182,7 @@ function taskState(task: Task) {
     project: task.project,
     branch: task.branch,
     base: task.base,
+    ...(task.owner ? { owner: task.owner } : {}),
     path: task.path,
     data: task.dir,
     state: task.state,
@@ -652,6 +673,9 @@ async function main() {
   )
     throw Error(`Invalid arguments for ${raw}`)
   if (name) requireName(name)
+  const owner = values.owner === undefined ? undefined : ownerLabel(values.owner)
+  if (action === 'ASSIGN' && Boolean(values.clear) === (owner !== undefined))
+    throw Error('Use TASK-ASSIGN <name> --owner <label> or TASK-ASSIGN <name> --clear')
   if (values['skip-compose'] && values['with-compose'])
     throw Error('Choose either --skip-compose or --with-compose')
   if (action === 'MERGE' && values['keep-worktree'] && values['purge-data'])
@@ -838,6 +862,7 @@ async function main() {
         branch,
         base,
         dir,
+        owner,
         ports: {},
         state: 'starting',
         skipCompose: values['skip-compose'],
@@ -865,6 +890,15 @@ async function main() {
         throw error
       }
       return task
+    }
+
+    if (action === 'ASSIGN') {
+      const task = select(registry, name)
+      if (values.clear) delete task.owner
+      else if (owner) task.owner = owner
+      else throw Error('Use TASK-ASSIGN <name> --owner <label> or TASK-ASSIGN <name> --clear')
+      save()
+      return taskState(task)
     }
 
     const task = select(registry, name)

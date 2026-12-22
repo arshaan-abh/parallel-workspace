@@ -1,6 +1,6 @@
 ---
 name: parallel-workspace
-description: Manage parallel agent tasks in separate Git worktrees. Use when a user asks to start or resume a task, inspect its status, sync, pause, finish, merge, clean up, or diagnose the workspace.
+description: Manage parallel agent tasks in separate Git worktrees. Use when a user asks to start or resume a task, assign an owner, inspect its status, sync, pause, finish, merge, clean up, or diagnose the workspace.
 ---
 
 # Parallel workspace
