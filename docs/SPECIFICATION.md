@@ -215,7 +215,7 @@ decision takes precedence.
   `TASK-CLEANUP --merged` removes all merged tasks and retained task-data records
   in the current project. Run removal from the source worktree. Both support
   `--dry-run` and purge task data and task-scoped Compose volumes by default.
-  `--keep-data` preserves them; `--purge-data` remains a compatibility alias.
+  `--keep-data` preserves them.
 - `TASK-CLEANUP` without a name continues to release records for missing
   worktrees and does not purge task data or Compose volumes. `TASK-CANCEL`
   remains the operation for abandoned, unmerged tasks.
@@ -235,6 +235,10 @@ decision takes precedence.
 - Place each task worktree at `<registry>/tasks/<task-id>/<name>`. Keep the UUID
   parent as the unique task-data directory and use the task name as the final
   folder component so editor windows are distinguishable.
+- Accept only Compose snapshots created with the current snapshot format. Do not
+  migrate or resume snapshots created by older task runners; require a new task.
+- Detect Compose from `compose.yaml` or `compose.yml`. Do not detect legacy
+  `docker-compose.yml` or `docker-compose.yaml` filenames.
 - A plain request to start a task gives the agent room to choose suitable
   runner options. Inspect the task goal and the project's instructions,
   configuration, stack scripts, and Compose setup before starting.

@@ -417,14 +417,6 @@ test(
     )
     assert.equal(preview.cleanup.taskData, 'purge')
     assert.equal(preview.cleanup.composeVolumes, 'purge')
-    const aliasPreview = await command<{ cleanup: { taskData: string } }>(
-      source,
-      'CLEANUP',
-      task.name,
-      '--dry-run',
-      '--purge-data',
-    )
-    assert.equal(aliasPreview.cleanup.taskData, 'purge')
     const cleanup = await command<{ cleanup: { taskDataPurged: boolean } }>(
       source,
       'CLEANUP',
@@ -796,15 +788,6 @@ test(
     await command(source, 'PAUSE', 'one')
     await waitForPort(firstPort, false)
     await waitForPort(secondPort, true)
-    const snapshot = join(first.data, 'compose.json')
-    const legacy = JSON.parse(readFileSync(snapshot, 'utf8'))
-    delete legacy['x-parallel-workspace-snapshot']
-    writeFileSync(
-      snapshot,
-      JSON.stringify(legacy, (_key, value) =>
-        typeof value === 'string' ? value.replaceAll('$', () => '$$') : value,
-      ),
-    )
     await command(source, 'RESUME', 'one')
     inspectEnvironment()
     await command(source, 'RESUME', 'one')

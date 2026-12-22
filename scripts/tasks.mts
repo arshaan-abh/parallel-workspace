@@ -69,7 +69,7 @@ const actions = {
     usage: 'Remove a task worktree and keep its branch',
   },
   CLEANUP: {
-    flags: ['dry-run', 'merged', 'purge-data', 'keep-data'],
+    flags: ['dry-run', 'merged', 'keep-data'],
     name: 'optional',
     usage: 'Clean up merged task resources or missing worktree records',
   },
@@ -151,6 +151,7 @@ function select(registry: Registry, name: string) {
   const { project } = repo(cwd)
   const task = registry.tasks.find(task => samePath(task.project, project) && task.name === name)
   if (!task) throw Error(`Task ${name} was not found in this repository`)
+  assertCurrentTaskPath(task)
   return task
 }
 
@@ -335,8 +336,7 @@ function taskDataPath(task: Task) {
   const dir = resolve(task.dir)
   if (!samePath(dirname(dir), tasksRoot) || basename(dir) !== task.id)
     throw Error(`Refusing to remove unexpected task data path ${task.dir}`)
-  if (!samePath(task.path, join(dir, task.name)))
-    throw Error(`Refusing to remove unexpected task worktree path ${task.path}`)
+  assertCurrentTaskPath(task)
   if (existsSync(dir)) {
     const root = realpathSync.native(tasksRoot)
     const actual = realpathSync.native(dir)
@@ -344,6 +344,15 @@ function taskDataPath(task: Task) {
       throw Error(`Refusing to remove task data outside ${tasksRoot}`)
   }
   return dir
+}
+
+function assertCurrentTaskPath(task: Task) {
+  requireName(task.name)
+  const expected = join(resolve(task.dir), task.name)
+  if (!samePath(task.path, expected))
+    throw Error(
+      `Task ${task.name} uses an unsupported worktree path ${task.path}. Current task paths end in ${task.name}.`,
+    )
 }
 
 function removeTaskData(task: Task) {
@@ -436,7 +445,9 @@ function cleanupSelection(registry: Registry, key: string) {
       `Task selector ${key} is ambiguous. Retry with one of these task IDs: ${candidates.map(task => task.id).join(', ')}`,
     )
   if (!candidates.length) throw Error(`Task ${key} was not found in this repository`)
-  return candidates[0]
+  const task = candidates[0]
+  assertCurrentTaskPath(task)
+  return task
 }
 
 async function start(task: Task, registry: Registry, save: () => void) {
@@ -647,12 +658,10 @@ async function main() {
     throw Error('Choose either --keep-worktree or --purge-data')
   if (
     action === 'CLEANUP' &&
-    ((values.merged && name) ||
-      (values['keep-data'] && values['purge-data']) ||
-      ((values['keep-data'] || values['purge-data']) && !name && !values.merged))
+    ((values.merged && name) || (values['keep-data'] && !name && !values.merged))
   ) {
     throw Error(
-      'Use TASK-CLEANUP <name-or-id> or TASK-CLEANUP --merged; choose only one of --keep-data and --purge-data',
+      'Use TASK-CLEANUP <name-or-id> or TASK-CLEANUP --merged; --keep-data needs a selector',
     )
   }
 
@@ -697,7 +706,7 @@ async function main() {
       return { ...report, project: diagnoseProject(), tasks: await diagnose(registry) }
     }
     if (action === 'CLEANUP') {
-      const purgeData = Boolean(values['purge-data']) || !values['keep-data']
+      const purgeData = !values['keep-data']
       if (name) {
         const task = cleanupSelection(registry, name)
         const active = registry.tasks.includes(task)
@@ -728,6 +737,7 @@ async function main() {
         const results = []
         for (const task of [...activeTasks, ...retainedTasks]) {
           try {
+            assertCurrentTaskPath(task)
             if (values['dry-run'])
               results.push(
                 cleanupPreview(
@@ -789,9 +799,11 @@ async function main() {
     }
     if (action === 'START') {
       const current = repo(cwd)
-      if (
-        registry.tasks.some(task => samePath(task.project, current.project) && task.name === name)
-      ) {
+      const existing = registry.tasks.find(
+        task => samePath(task.project, current.project) && task.name === name,
+      )
+      if (existing) {
+        assertCurrentTaskPath(existing)
         throw Error(`Task ${name} already exists. Use TASK-RESUME.`)
       }
       const source = worktrees(current.path)[0]?.path ?? current.path

@@ -45,8 +45,6 @@ export function composeFiles(path: string) {
   const pairs = [
     ['compose.yaml', 'compose.override.yaml', 'compose.override.yml'],
     ['compose.yml', 'compose.override.yml', 'compose.override.yaml'],
-    ['docker-compose.yml', 'docker-compose.override.yml', 'docker-compose.override.yaml'],
-    ['docker-compose.yaml', 'docker-compose.override.yaml', 'docker-compose.override.yml'],
   ]
   const files = pairs.find(([base]) => existsSync(join(path, base)))
   if (!files) return []
@@ -220,23 +218,17 @@ export async function compose(task: Task, action: 'up' | 'stop' | 'down', purgeV
     )
   }
   if (action === 'up') {
-    let snapshot = read<Model | null>(file, null)
+    const snapshot = read<Model | null>(file, null)
     if (snapshot) {
-      const legacy = snapshot['x-parallel-workspace-snapshot'] !== 2
-      if (legacy) {
-        // Undo the extra escaping applied by older task runners.
-        snapshot = JSON.parse(
-          JSON.stringify(snapshot, (_key, value) =>
-            typeof value === 'string' ? value.replaceAll('$$', () => '$') : value,
-          ),
-        ) as Model
-        snapshot['x-parallel-workspace-snapshot'] = 2
-      }
+      if (snapshot['x-parallel-workspace-snapshot'] !== 2)
+        throw Error(
+          'Unsupported Compose snapshot format. Start a new task to create a current snapshot.',
+        )
       const bindings = Object.values(snapshot.services).flatMap(service => service.ports ?? [])
-      if (legacy || bindings.some(binding => binding.published !== undefined)) {
-        for (const binding of bindings) delete binding.published
-        write(file, snapshot)
-      }
+      if (bindings.some(binding => binding.published !== undefined))
+        throw Error(
+          'Compose snapshot contains fixed host ports. Start a new task to create an isolated snapshot.',
+        )
     }
   }
   const args = [
