@@ -34,6 +34,7 @@ Worktrees separate task files and branches. `check` verifies the active worktree
 - `pause <name>` stops services while keeping the worktree and task data.
 - Before merging, review `merge <name> --dry-run` from the source worktree. If the task's VS Code window is open, finish there and close it; then have the master agent run `merge <name>` from the source worktree. A successful merge removes the worktree and safely integrated branch, then releases ports. Use `--keep-worktree` to retain the worktree and branch. Task data and Compose volumes stay unless you pass `--purge-data`.
 - `cleanup <name-or-id> [--dry-run]` removes one merged task and purges its task data and isolated Compose volumes by default. `cleanup --merged [--dry-run]` handles all merged tasks in the project; `--keep-data` preserves task data. With no selector, cleanup only releases records for missing worktrees.
+- In chat, you can simply ask the agent to “purge” or “fully clean” a task. It uses `merge --purge-data` when merging was requested, or `cleanup <name>` for an already merged task, and verifies the resources were removed. For an unmerged task, it asks whether to merge or discard the task's work first.
 - `cancel <name>` removes an abandoned task worktree but keeps its branch and task data. Review ignored files before using `--discard` to remove uncommitted changes.
 
 For the complete terminal command list, run:
