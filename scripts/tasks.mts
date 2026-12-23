@@ -1105,7 +1105,30 @@ async function main() {
         validateTarget()
         if (ref(task.path) !== task.finished || ref(target) !== before)
           throw Error('A task or target revision changed during validation')
-        git(target, 'merge', '--ff-only', task.finished)
+        const alreadyIntegrated =
+          probeGit(target, 'merge-base', '--is-ancestor', task.finished, before).status === 0
+        if (!alreadyIntegrated) {
+          // Keep the validated commit and leave lifecycle cleanup to this runner.
+          wt(
+            task.path,
+            'merge',
+            task.base,
+            '--branch',
+            task.branch,
+            '--no-commit',
+            '--no-rebase',
+            '--no-remove',
+            '--no-hooks',
+          )
+        }
+        validateTarget()
+        const mergedHead = ref(target)
+        if (
+          ref(task.path) !== task.finished ||
+          probeGit(target, 'merge-base', '--is-ancestor', task.finished, mergedHead).status !== 0
+        ) {
+          throw Error('Worktrunk did not fast-forward the target to the validated task revision')
+        }
         task.state = 'merged'
         delete task.error
         save()

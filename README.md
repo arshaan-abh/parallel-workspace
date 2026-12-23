@@ -50,13 +50,13 @@ Put shared defaults in `config.json` inside the registry. Override them for one 
 
 ```json
 {
-	"base": "main",
-	"portRange": [41000, 49000],
-	"ports": ["PORT", "DB_PORT"],
-	"install": ["npm", "ci"],
-	"check": ["npm", "test"],
-	"services": [["node", "server.mjs"]],
-	"compose": false
+  "base": "main",
+  "portRange": [41000, 49000],
+  "ports": ["PORT", "DB_PORT"],
+  "install": ["npm", "ci"],
+  "check": ["npm", "test"],
+  "services": [["node", "server.mjs"]],
+  "compose": false
 }
 ```
 
