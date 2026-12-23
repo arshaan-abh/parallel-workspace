@@ -25,6 +25,7 @@ export type Config = {
   check?: Command | false
   services?: Service[]
   compose?: boolean
+  editorProfiles?: Record<string, Command>
 }
 export type Task = {
   id: string
@@ -276,16 +277,26 @@ export function verify(task: Task, cwd = task.path) {
 export const projectConfigPath = (project: string) => join(project, 'parallel-workspace.json')
 
 export function config(project: string): Config {
-  const result = {
-    ...read<Config>(join(home, 'config.json'), {}),
-    ...read<Config>(projectConfigPath(project), {}),
-  }
-  const isCommand = (value: unknown) =>
+  const global = read<Config>(join(home, 'config.json'), {})
+  const local = read<Config>(projectConfigPath(project), {})
+  const result: Config = { ...global, ...local }
+  if (global.editorProfiles || local.editorProfiles)
+    result.editorProfiles = { ...global.editorProfiles, ...local.editorProfiles }
+  const isCommand = (value: unknown): value is Command =>
     Array.isArray(value) &&
     value.length > 0 &&
     typeof value[0] === 'string' &&
     value[0].length > 0 &&
     value.every(item => typeof item === 'string' && !item.includes('\0'))
+  const isEditorProfiles = (value: unknown): value is Record<string, Command> => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    return Object.entries(value).every(
+      ([name, command]) =>
+        /^[a-z0-9][a-z0-9-]{0,47}$/.test(name) &&
+        isCommand(command) &&
+        command.filter(argument => argument === '{path}').length === 1,
+    )
+  }
   const validPort = (port: unknown) =>
     Number.isInteger(port) && Number(port) >= 1024 && Number(port) <= 65535
   const isPortName = (name: unknown) =>
@@ -317,6 +328,7 @@ export function config(project: string): Config {
       (typeof result.base !== 'string' || !result.base || result.base.startsWith('-'))) ||
     (result.services !== undefined &&
       (!Array.isArray(result.services) || !result.services.every(isService))) ||
+    (result.editorProfiles !== undefined && !isEditorProfiles(result.editorProfiles)) ||
     (result.compose !== undefined && typeof result.compose !== 'boolean') ||
     (own(result, 'install') && result.install !== false && !isCommand(result.install)) ||
     (own(result, 'check') && result.check !== false && !isCommand(result.check))

@@ -21,11 +21,11 @@ The agent derives a short name if needed, reuses a matching task, and uses the p
 After startup, the agent continues from the returned worktree path and runs `check <name>` before editing. If handing off to another chat, say the task is already active and provide that path. To start or check a task directly, run the skill script from the source project:
 
 ```text
-node "<skill directory>/scripts/tasks.mts" start redesign-dashboard --open
+node "<skill directory>/scripts/tasks.mts" start redesign-dashboard --editor vscode
 node "<skill directory>/scripts/tasks.mts" check redesign-dashboard
 ```
 
-`--open` reports whether the VS Code CLI accepted the launch request. If launch fails, the worktree path remains available to open manually.
+`--editor <profile>` opens the task in the selected editor. Built-in profiles are `vscode`, `vscode-insiders`, `vscodium`, `cursor`, and `zed`. If the current editor is unknown or its launcher is unavailable, the agent asks before choosing another option.
 
 ## Work and cleanup
 
@@ -44,9 +44,19 @@ node "<skill directory>/scripts/tasks.mts" --help
 
 ## Configuration
 
-The task registry defaults to `~/.parallel-workspace`; `PARALLEL_WORKSPACE_HOME` selects another registry. Port leases coordinate across local registries through a machine-wide store at the same default path. Set `PARALLEL_WORKSPACE_PORT_HOME` to move it, and keep that path consistent for sessions that share port reservations. `PARALLEL_WORKSPACE_WT` and `PARALLEL_WORKSPACE_CODE` select specific executables.
+The task registry defaults to `~/.parallel-workspace`; `PARALLEL_WORKSPACE_HOME` selects another registry. Port leases coordinate across local registries through a machine-wide store at the same default path. Set `PARALLEL_WORKSPACE_PORT_HOME` to move it, and keep that path consistent for sessions that share port reservations. `PARALLEL_WORKSPACE_WT` selects a Worktrunk executable. `PARALLEL_WORKSPACE_EDITOR` selects an editor profile for `--open`.
 
 Put shared defaults in `config.json` inside the registry. Override them for one repository with `parallel-workspace.json` in its common Git directory. `doctor` reports tool versions, core requirement status, and the project config path.
+
+Configure a custom editor CLI in `editorProfiles`; each command array must contain `{path}` once:
+
+```json
+{
+  "editorProfiles": {
+    "idea": ["idea", "{path}"]
+  }
+}
+```
 
 ```json
 {

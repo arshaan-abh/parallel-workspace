@@ -13,7 +13,7 @@ import {
 import { createServer } from 'node:net'
 import { createServer as httpServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -57,6 +57,7 @@ type Result = {
   revision?: string
   error?: string
   editor?: string
+  editorProfile?: string
   editorError?: string
   composeSkipped?: boolean
   overlaps?: { task: string; files: string[] }[]
@@ -171,6 +172,28 @@ test('a missing Worktrunk reports the install command before registering a task'
 })
 
 test(
+  'opening a task requires a supported editor choice before creating task state',
+  { skip: !wtAvailable },
+  async t => {
+    const { command, configure, home, source } = fixture(t)
+    await assert.rejects(
+      command(source, 'START', 'unknown-editor', '--open'),
+      /current editor is unknown/,
+    )
+    await assert.rejects(
+      command(source, 'START', 'unknown-editor', '--editor', 'unsupported-editor'),
+      /unsupported or unconfigured/,
+    )
+    configure({ editorProfiles: { broken: [join(home, 'missing-editor-command'), '{path}'] } })
+    await assert.rejects(
+      command(source, 'START', 'unknown-editor', '--editor', 'broken'),
+      /uses unavailable command/,
+    )
+    assert.equal(existsSync(join(home, 'registry.json')), false)
+  },
+)
+
+test(
   'first start initializes the registry and later starts honor local settings',
   { skip: !wtAvailable },
   async t => {
@@ -203,10 +226,10 @@ test(
 )
 
 test(
-  'a copied skill starts a task and passes its worktree to the editor launcher',
+  'a copied skill starts a task and passes its selected editor profile the worktree',
   { skip: !wtAvailable },
   async t => {
-    const { source, home, env } = fixture(t)
+    const { source, home, env, configure } = fixture(t)
     mkdirSync(home)
     const packageRoot = join(home, 'installed', 'parallel-workspace')
     mkdirSync(packageRoot, { recursive: true })
@@ -265,30 +288,29 @@ test(
     const windows = process.platform === 'win32'
     const bin = join(home, 'editor-bin')
     mkdirSync(bin, { recursive: true })
-    const editor = join(bin, windows ? 'code.cmd' : 'editor.sh')
+    const editor = join(bin, windows ? 'test-editor.cmd' : 'test-editor.sh')
     const launchLog = join(home, 'editor-args.txt')
     const editorEnv: NodeJS.ProcessEnv = { ...env, PW_TEST_EDITOR_LOG: launchLog }
-    if (windows) {
-      // The launcher should use the CLI shim even when a sibling GUI executable exists.
-      writeFileSync(join(home, 'Code.exe'), '')
-      const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'Path'
-      editorEnv[pathKey] = [bin, process.env[pathKey]].join(delimiter)
-      editorEnv.ELECTRON_RUN_AS_NODE = '1'
-      delete editorEnv.PARALLEL_WORKSPACE_CODE
-    } else {
-      editorEnv.PARALLEL_WORKSPACE_CODE = editor
-    }
+    configure({ editorProfiles: { 'test-editor': [editor, '--new-window', '{path}'] } })
     const script = windows
       ? '@echo off\r\n> "%PW_TEST_EDITOR_LOG%" echo %1\r\n>> "%PW_TEST_EDITOR_LOG%" echo %2\r\n'
       : '#!/bin/sh\nprintf "%s\\n" "$@" > "$PW_TEST_EDITOR_LOG"\n'
     writeFileSync(editor, script, { mode: 0o700 })
     const { stdout } = await exec(
       process.execPath,
-      [join(installed, 'scripts', 'tasks.mts'), 'start', 'editor-smoke', '--open', '--json'],
+      [
+        join(installed, 'scripts', 'tasks.mts'),
+        'start',
+        'editor-smoke',
+        '--editor',
+        'test-editor',
+        '--json',
+      ],
       { cwd: source, env: editorEnv },
     )
     const task: Result = JSON.parse(stdout)
     assert.equal(task.editor, 'launch-requested')
+    assert.equal(task.editorProfile, 'test-editor')
     const argv = readFileSync(launchLog, 'utf8')
       .trim()
       .split(/\r?\n/)
@@ -302,8 +324,16 @@ test(
     )
     const failed = await exec(
       process.execPath,
-      [join(installed, 'scripts', 'tasks.mts'), 'resume', 'editor-smoke', '--open', '--json'],
-      { cwd: source, env: { ...env, PARALLEL_WORKSPACE_CODE: editor } },
+      [
+        join(installed, 'scripts', 'tasks.mts'),
+        'resume',
+        'editor-smoke',
+        '--open',
+        '--editor',
+        'test-editor',
+        '--json',
+      ],
+      { cwd: source, env: editorEnv },
     )
     const failedTask: Result = JSON.parse(failed.stdout)
     assert.equal(failedTask.state, 'active')

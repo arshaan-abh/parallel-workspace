@@ -12,6 +12,7 @@ Accept ordinary task requests in chat. Users do not need to name this skill or t
 - For a start, resume, runner command, or lifecycle request, read [task lifecycle](references/skills/parallel-workspace-task-lifecycle/SKILL.md) and follow only the relevant section.
 - If the requested work is already in a registered task, do not start a nested task. Run `check <name>` in that task and continue the user's work there.
 - After starting or resuming, set the agent's working directory to the returned `path` and run `check <name>` before editing. For a handoff, say the task is already active and provide its path.
+- When opening an editor, use the editor the user is currently using if the prompt context identifies it. Pass `--editor <profile>`. Generic terminal markers may not distinguish editor forks. If the editor cannot be identified, supported, or launched, report that and ask the developer what to do; do not silently choose another editor.
 - For code or behavior changes, run the smallest relevant project checks and report what ran. If no suitable check exists or you skip it, say why.
 - Manage registered worktrees and services through the runner so registry and resource ownership stay consistent.
 

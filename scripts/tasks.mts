@@ -36,12 +36,12 @@ import type { Command, Registry, Task } from './runtime.mts'
 
 const actions = {
   START: {
-    flags: ['base', 'open', 'skip-compose', 'owner'],
+    flags: ['base', 'open', 'skip-compose', 'owner', 'editor'],
     name: true,
     usage: 'Create an isolated task worktree and optionally set its owner',
   },
   RESUME: {
-    flags: ['open', 'skip-compose', 'with-compose'],
+    flags: ['open', 'skip-compose', 'with-compose', 'editor'],
     name: true,
     usage: 'Restore an existing task',
   },
@@ -118,6 +118,7 @@ const options = {
   'keep-worktree': { type: 'boolean' },
   'purge-data': { type: 'boolean' },
   'keep-data': { type: 'boolean' },
+  editor: { type: 'string' },
   merged: { type: 'boolean' },
   apply: { type: 'boolean' },
   clear: { type: 'boolean' },
@@ -127,7 +128,12 @@ const args = process.argv.slice(2)
 const json = args
   .slice(0, args.includes('--') ? args.indexOf('--') : args.length)
   .includes('--json')
-const valueFlags = new Set(['base', 'message', 'owner'])
+const valueLabels: Record<string, string> = {
+  base: 'branch',
+  editor: 'profile',
+  message: 'text',
+  owner: 'label',
+}
 
 function help() {
   return Object.entries(actions)
@@ -136,7 +142,7 @@ function help() {
       const args =
         'name' in action ? (action.name === true ? ` <${selector}>` : ` [${selector}]`) : ''
       const flags = action.flags
-        .map(flag => ` [--${flag}${valueFlags.has(flag) ? ' <value>' : ''}]`)
+        .map(flag => ` [--${flag}${valueLabels[flag] ? ` <${valueLabels[flag]}>` : ''}]`)
         .join('')
       const command = 'command' in action ? ' -- <command> [args...]' : ''
       return `${name.toLowerCase()}${args}${flags}${command}\n  ${action.usage}`
@@ -562,14 +568,44 @@ async function activate(task: Task, registry: Registry, save: () => void, skipCo
   save()
 }
 
-function launchEditor(task: Task) {
-  const command = process.env.PARALLEL_WORKSPACE_CODE || 'code'
-  run(
-    windows && command === 'code' ? 'code.cmd' : command,
-    ['--new-window', task.path],
-    task.path,
-    envFor(task),
-  )
+const builtinEditors: Record<string, Command> = {
+  vscode: [windows ? 'code.cmd' : 'code', '--new-window', '{path}'],
+  'vscode-insiders': [windows ? 'code-insiders.cmd' : 'code-insiders', '--new-window', '{path}'],
+  vscodium: [windows ? 'codium.cmd' : 'codium', '--new-window', '{path}'],
+  cursor: [windows ? 'cursor.cmd' : 'cursor', '-n', '--classic', '{path}'],
+  zed: [windows ? 'zed.exe' : 'zed', '--new', '{path}'],
+}
+
+function resolveEditor(profile: string | undefined, custom?: Record<string, Command>) {
+  if (!profile)
+    throw Error(
+      'The current editor is unknown. Ask the developer which editor to open, then pass --editor <profile> or set PARALLEL_WORKSPACE_EDITOR.',
+    )
+  if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(profile))
+    throw Error('Editor profile names must use lowercase letters, digits, or hyphens')
+  const command = custom?.[profile] ?? builtinEditors[profile]
+  if (!command) {
+    const available = [...new Set([...Object.keys(builtinEditors), ...Object.keys(custom ?? {})])]
+    throw Error(
+      `Editor profile ${profile} is unsupported or unconfigured. Ask the developer which launcher to use. Available profiles: ${available.join(', ')}.`,
+    )
+  }
+  const executable = command[0]
+  const found = /[\\/]/.test(executable)
+    ? existsSync(resolve(cwd, executable))
+    : capture(windows ? 'where.exe' : 'which', [executable], cwd).status === 0
+  if (!found)
+    throw Error(
+      `Editor profile ${profile} uses unavailable command ${executable}. Ask the developer how to open the task.`,
+    )
+  return command
+}
+
+function launchEditor(task: Task, profile: Command) {
+  const [command, ...args] = profile.map(argument =>
+    argument === '{path}' ? task.path : argument,
+  ) as Command
+  run(command, args, task.path, envFor(task))
 }
 
 type CoreTools = { node: string; git: string | null; worktrunk: string | null }
@@ -652,11 +688,11 @@ function toolReport() {
     const result = capture(file, args, cwd)
     return result.status === 0 ? result.stdout.trim() : null
   }
-  const editor = windows ? version('where.exe', 'code.cmd') : version('which', 'code')
   return {
     platform: process.platform,
     ...core,
-    vscode: process.env.PARALLEL_WORKSPACE_CODE ?? editor,
+    editorProfile: process.env.PARALLEL_WORKSPACE_EDITOR ?? null,
+    supportedEditorProfiles: Object.keys(builtinEditors),
     compose: version('docker', 'compose', 'version'),
     dockerEngine: version('docker', 'info', '--format', '{{.ServerVersion}}'),
   }
@@ -756,7 +792,15 @@ async function main() {
     throw Error('Use cleanup <name-or-id> or cleanup --merged; --keep-data needs a selector')
   }
 
+  const openEditor = Boolean(values.open || values.editor !== undefined)
+  let editorProfile: string | undefined
+  let editorCommand: Command | undefined
   if (action === 'START' || action === 'RESUME') assertCoreRequirements()
+  if (openEditor) {
+    editorProfile =
+      typeof values.editor === 'string' ? values.editor : process.env.PARALLEL_WORKSPACE_EDITOR
+    editorCommand = resolveEditor(editorProfile, config(repo(cwd).project).editorProfiles)
+  }
 
   if (action === 'RUN' || action === 'BROWSER') {
     const task = await locked(async registry => {
@@ -1241,16 +1285,16 @@ async function main() {
     const task = result as Task
     let editor: 'launch-requested' | 'launch-failed' | undefined
     let editorError: string | undefined
-    if (values.open) {
+    if (openEditor && editorCommand) {
       try {
-        launchEditor(task)
+        launchEditor(task, editorCommand)
         editor = 'launch-requested'
       } catch (error) {
         editor = 'launch-failed'
         editorError = error instanceof Error ? error.message : String(error)
       }
     }
-    return { ...taskState(task), editor, editorError }
+    return { ...taskState(task), editor, editorProfile, editorError }
   }
   return result
 }
