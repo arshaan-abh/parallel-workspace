@@ -73,6 +73,8 @@ Configure a custom editor CLI in `editorProfiles`; each command array must conta
 
 The runner detects common package installers and validation commands. `install` and `check` override those defaults; `false` disables them. Merge requires a validation command. Services run in the task with its allocated ports and `PARALLEL_WORKSPACE_ROOT`, `PARALLEL_WORKSPACE_DATA`, and `PARALLEL_WORKSPACE_BROWSER_PROFILE`. Keep services in the foreground and task data under `PARALLEL_WORKSPACE_DATA`.
 
+To copy local ignored files such as `.env.local` into task worktrees, add a `.worktreeinclude` allowlist on the task's base branch, or set `step.copy-ignored.include` in Worktrunk config. Entries must be gitignored. The runner invokes Worktrunk `step copy-ignored --require-include` before dependency installation and service startup; no allowlist means nothing is copied, and existing task files are left untouched.
+
 Compose uses a task-specific snapshot, network, and volumes. Docker selects host ports when containers start. Fixed container names, external networks or volumes, and shared host namespaces cannot be isolated safely. Use `--skip-compose` for one task or set `"compose": false` to disable detection for a project. The runner accepts snapshots created in its current format; start a new task if an older snapshot cannot resume.
 
 Task worktrees live at `<registry>/tasks/<task-id>/<task-name>` and use branch `task/<task-name>`. An existing branch causes a clear collision error; the runner does not add a suffix. Native managed services can use `dynamic`, `fixed`, or `proxy` port modes, for example `{"command":["node","server.mjs"],"port":"PORT","mode":"dynamic"}`. See [service setup](references/skills/parallel-workspace-service-setup/SKILL.md) for details.

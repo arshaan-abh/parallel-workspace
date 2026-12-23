@@ -544,6 +544,7 @@ async function activate(task: Task, registry: Registry, save: () => void, skipCo
     }
   }
   verify(task)
+  wt(task.path, 'step', 'copy-ignored', '--to', task.branch, '--require-include')
   if (skipCompose !== undefined && skipCompose !== Boolean(task.skipCompose)) {
     await stopServices(task)
     if (skipCompose) {
