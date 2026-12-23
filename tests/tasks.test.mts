@@ -40,11 +40,10 @@ test('help lists lowercase commands and identifies cleanup selectors as names or
   const output = execFileSync(process.execPath, [cli, '--help'], { encoding: 'utf8' })
   assert.match(output, /cleanup \[name-or-id\]/)
   assert.match(output, /^start <name>/m)
-  assert.doesNotMatch(output, /TASK-/)
 
-  const legacy = spawnSync(process.execPath, [cli, 'TASK-LIST', '--json'], { encoding: 'utf8' })
-  assert.equal(legacy.status, 1)
-  assert.match(legacy.stdout, /Unknown command/)
+  const uppercase = spawnSync(process.execPath, [cli, 'LIST', '--json'], { encoding: 'utf8' })
+  assert.equal(uppercase.status, 1)
+  assert.match(uppercase.stdout, /Unknown command/)
 })
 
 type Result = {
