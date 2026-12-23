@@ -572,13 +572,82 @@ function launchEditor(task: Task) {
   )
 }
 
-function toolReport() {
+type CoreTools = { node: string; git: string | null; worktrunk: string | null }
+
+function coreToolReport(): CoreTools {
   let worktrunkVersion: string | null = null
   try {
     worktrunkVersion = run(worktrunk(cwd), ['--version'], cwd)
   } catch {
-    /* Optional until start. */
+    /* The requirement report records missing Worktrunk. */
   }
+  const version = (file: string, ...args: string[]) => {
+    const result = capture(file, args, cwd)
+    return result.status === 0 ? result.stdout.trim() : null
+  }
+  return {
+    node: process.version,
+    git: version('git', '--version'),
+    worktrunk: worktrunkVersion,
+  }
+}
+
+function versionParts(value: string) {
+  const match = /(?:^|[^\d])v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(value)
+  if (!match) return undefined
+  return {
+    numbers: [Number(match[1]), Number(match[2]), Number(match[3])],
+    prerelease: match[4] !== undefined,
+  }
+}
+
+function meetsMinimum(current: string | null, minimum: string) {
+  if (!current) return false
+  const actual = versionParts(current)
+  const required = versionParts(minimum)
+  if (!actual || !required) return false
+  for (let index = 0; index < required.numbers.length; index++) {
+    if (actual.numbers[index] !== required.numbers[index])
+      return actual.numbers[index] > required.numbers[index]
+  }
+  return !actual.prerelease
+}
+
+function coreRequirementChecks(tools: CoreTools) {
+  const minimums = [
+    { name: 'Node.js', key: 'node', minimum: '24.0.0' },
+    { name: 'Git', key: 'git', minimum: '2.43.0' },
+    { name: 'Worktrunk', key: 'worktrunk', minimum: '0.85.1' },
+  ] as const
+  return minimums.map(({ name, key, minimum }) => ({
+    name,
+    minimum,
+    current: tools[key],
+    satisfied: meetsMinimum(tools[key], minimum),
+  }))
+}
+
+function assertCoreRequirements() {
+  const tools = coreToolReport()
+  const failed = coreRequirementChecks(tools).filter(requirement => !requirement.satisfied)
+  if (!failed.length) return
+  const details = failed
+    .map(
+      ({ name, minimum, current }) =>
+        `${name} requires ${minimum}+ (found ${current ?? 'not found'})`,
+    )
+    .join('; ')
+  const missingWorktrunk = failed.some(requirement => requirement.name === 'Worktrunk')
+  const installHint = missingWorktrunk
+    ? ` Install or update Worktrunk with \`${worktrunkInstallCommand(cwd, Boolean(tools.worktrunk)).join(' ')}\` or set PARALLEL_WORKSPACE_WT.`
+    : ''
+  throw Error(
+    `Core requirements are not met: ${details}.${installHint} Run doctor for full details.`,
+  )
+}
+
+function toolReport() {
+  const core = coreToolReport()
   const version = (file: string, ...args: string[]) => {
     const result = capture(file, args, cwd)
     return result.status === 0 ? result.stdout.trim() : null
@@ -586,9 +655,7 @@ function toolReport() {
   const editor = windows ? version('where.exe', 'code.cmd') : version('which', 'code')
   return {
     platform: process.platform,
-    node: process.version,
-    git: version('git', '--version'),
-    worktrunk: worktrunkVersion,
+    ...core,
     vscode: process.env.PARALLEL_WORKSPACE_CODE ?? editor,
     compose: version('docker', 'compose', 'version'),
     dockerEngine: version('docker', 'info', '--format', '{{.ServerVersion}}'),
@@ -689,6 +756,8 @@ async function main() {
     throw Error('Use cleanup <name-or-id> or cleanup --merged; --keep-data needs a selector')
   }
 
+  if (action === 'START' || action === 'RESUME') assertCoreRequirements()
+
   if (action === 'RUN' || action === 'BROWSER') {
     const task = await locked(async registry => {
       const task = select(registry, name)
@@ -717,15 +786,20 @@ async function main() {
     if (action === 'LIST') return registry.tasks.map(taskState)
     if (action === 'UPDATE' || action === 'DOCTOR') {
       let tools = toolReport()
+      let requirements = coreRequirementChecks(tools)
+      const missingOrOldWorktrunk = requirements.some(
+        requirement => requirement.name === 'Worktrunk' && !requirement.satisfied,
+      )
       const worktrunkCommand =
-        !tools.worktrunk || action === 'UPDATE'
+        missingOrOldWorktrunk || action === 'UPDATE'
           ? worktrunkInstallCommand(cwd, Boolean(tools.worktrunk))
           : undefined
       if (worktrunkCommand && action === 'UPDATE' && values.apply) {
         await execute(worktrunkCommand, cwd)
         tools = toolReport()
+        requirements = coreRequirementChecks(tools)
       }
-      const report = { home, tools, worktrunkCommand }
+      const report = { home, tools, requirements, worktrunkCommand }
       if (action !== 'DOCTOR') return report
       return { ...report, project: diagnoseProject(), tasks: await diagnose(registry) }
     }

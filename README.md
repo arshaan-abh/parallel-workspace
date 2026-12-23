@@ -46,7 +46,7 @@ node "<skill directory>/scripts/tasks.mts" --help
 
 The task registry defaults to `~/.parallel-workspace`; `PARALLEL_WORKSPACE_HOME` selects another registry. Port leases coordinate across local registries through a machine-wide store at the same default path. Set `PARALLEL_WORKSPACE_PORT_HOME` to move it, and keep that path consistent for sessions that share port reservations. `PARALLEL_WORKSPACE_WT` and `PARALLEL_WORKSPACE_CODE` select specific executables.
 
-Put shared defaults in `config.json` inside the registry. Override them for one repository with `parallel-workspace.json` in its common Git directory. `doctor` reports detected settings and the project config path.
+Put shared defaults in `config.json` inside the registry. Override them for one repository with `parallel-workspace.json` in its common Git directory. `doctor` reports tool versions, core requirement status, and the project config path.
 
 ```json
 {

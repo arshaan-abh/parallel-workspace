@@ -18,7 +18,7 @@ Read this guide only when the user asks to start or operate a task. Keep the act
    - Add `--open` when the user asks for an editor window or the project workflow calls for one.
 3. Run `start <name> [options]` once from the source worktree. For example, “Start `improve-ui` from `dev`, skip Compose, and open it” maps to `start improve-ui --base dev --skip-compose --open`.
    - The branch is `task/<name>` and the final worktree folder uses the task name. If the branch exists, report the collision and ask the user to resolve it or choose another name; don't reuse it or add a suffix.
-   - On first use, `start` initializes the registry and detects project defaults. It may install dependencies and start project-local services.
+   - Before changing task state, `start` and `resume` check the Node.js, Git, and Worktrunk minimum versions. If a check fails, run `doctor` and report how to resolve it. On first use, `start` initializes the registry and detects project defaults. It may install dependencies and start project-local services.
 4. Set the agent's working directory to the returned `path` and run `check <name>` there before editing. If Compose was skipped and the user later wants it, run `resume <name> --with-compose`.
 
 Review unfamiliar installer, check, and service commands before running them on the host. Use lifecycle operations only in trusted projects and within the user's authorized scope. These commands inherit the caller's permissions. `start` does not install or update global tools, change operating-system services, or edit global editor or agent settings.

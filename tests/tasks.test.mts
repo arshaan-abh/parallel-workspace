@@ -134,10 +134,24 @@ test('a missing Worktrunk reports the install command before registering a task'
   env.PARALLEL_WORKSPACE_WT = join(home, 'missing-worktrunk')
   const doctor = await command<{
     tools: { worktrunk: string | null }
+    requirements: { name: string; minimum: string; current: string | null; satisfied: boolean }[]
     worktrunkCommand: string[]
     project: { file: string }
   }>(source, 'DOCTOR')
   assert.equal(doctor.tools.worktrunk, null)
+  assert.equal(
+    doctor.requirements.find(requirement => requirement.name === 'Node.js')?.satisfied,
+    true,
+  )
+  assert.equal(doctor.requirements.find(requirement => requirement.name === 'Git')?.satisfied, true)
+  assert.equal(
+    doctor.requirements.find(requirement => requirement.name === 'Worktrunk')?.minimum,
+    '0.85.1',
+  )
+  assert.equal(
+    doctor.requirements.find(requirement => requirement.name === 'Worktrunk')?.satisfied,
+    false,
+  )
   assert.equal(doctor.worktrunkCommand[1], 'install')
   assert.equal(
     doctor.project.file,
