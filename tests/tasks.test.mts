@@ -36,6 +36,11 @@ const wtAvailable = (() => {
 if (process.env.PARALLEL_WORKSPACE_REQUIRE_WT)
   assert.ok(wtAvailable, 'CI requires the real Worktrunk executable')
 
+test('help identifies cleanup selectors as names or IDs', () => {
+  const output = execFileSync(process.execPath, [cli, '--help'], { encoding: 'utf8' })
+  assert.match(output, /TASK-CLEANUP \[name-or-id\]/)
+})
+
 type Result = {
   name: string
   state: string

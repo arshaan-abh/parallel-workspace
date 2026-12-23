@@ -132,7 +132,9 @@ const valueFlags = new Set(['base', 'message', 'owner'])
 function help() {
   return Object.entries(actions)
     .map(([name, action]) => {
-      const args = 'name' in action ? (action.name === true ? ' <name>' : ' [name]') : ''
+      const selector = name === 'CLEANUP' ? 'name-or-id' : 'name'
+      const args =
+        'name' in action ? (action.name === true ? ` <${selector}>` : ` [${selector}]`) : ''
       const flags = action.flags
         .map(flag => ` [--${flag}${valueFlags.has(flag) ? ' <value>' : ''}]`)
         .join('')
