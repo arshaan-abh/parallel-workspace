@@ -1,11 +1,11 @@
 ---
 name: parallel-workspace-task-lifecycle
-description: Start, resume, assign, inspect, synchronize, finish, merge, cancel, or clean up a registered parallel-workspace task.
+description: Start, resume, assign, inspect, synchronize, finish, merge, cancel, or purge a registered parallel-workspace task.
 ---
 
 # Task lifecycle
 
-Read this guide only when the user asks to start or operate a task. Keep the actual skill directory path available when changing working directories. Start and resume from the source worktree. Run `check`, `run`, and `browser` from the assigned task worktree. Follow the source-worktree requirement called out below for merge, cancel, and cleanup.
+Read this guide only when the user asks to start or operate a task. Keep the actual skill directory path available when changing working directories. Start and resume from the source worktree. Run `check`, `run`, and `browser` from the assigned task worktree. Purge from a worktree outside the task.
 
 ## Start or resume a task
 
@@ -34,14 +34,14 @@ Review unfamiliar installer, check, and service commands before running them on 
 - `sync <name>` brings base changes into the task. With `--fetch`, it fetches and merges the base branch's configured upstream. Inspect and resolve conflicts in the task worktree.
 - `pause <name>` stops services while retaining the worktree, ports, and data.
 
-## Finish, merge, cancel, and clean up
+## Finish, merge, cancel, and purge
 
 - `finish <name>` validates and records the task revision. Review and stage changes first; pass `--message` when committing. Finish and merge are separate actions.
-- Run `merge <name>` only when the user requests integration. Preview with `--dry-run`, review ignored files, and run the actual merge from the source worktree for default cleanup. A successful merge removes the worktree and safely integrated branch, then releases ports. Use `--keep-worktree` to preserve the merged worktree and branch. Task data and Compose volumes are retained unless the user explicitly authorizes `--purge-data`.
-- When the user asks to purge or fully clean a task, use `merge <name> --purge-data` if they also requested merging, or `cleanup <name>` if it is already merged. Both remove task data and isolated Compose volumes as well as the worktree, safely integrated branch, port leases, and registry record. Verify cleanup completed. If the task is not merged and the user has not authorized merging or discarding its work, ask which they want before removing it.
-- If the merge request comes from the task's VS Code window, finish the current revision there if needed, then report the task name, revision, and checks to the user. Ask them to close that window and have the master agent run the preview and merge from the source worktree. Stop before merging from the task window; its open workspace can block cleanup.
+- Run `merge <name>` only when the user requests integration. Preview with `--dry-run`, review the diff, and merge the finished revision into its base. Merge retains the worktree, branch, task data, Compose resources, port leases, and registry entry. It can run from the task window because it does not remove that worktree.
+- `purge <name-or-id>` removes the task worktree, branch, services and Compose volumes, task data, port leases, and registry record. It discards unmerged or uncommitted task work when present. Preview with `--dry-run`; run it from a worktree outside the task. `purge --merged` removes all merged tasks in the current project.
+- If a purge request comes from the task's VS Code window, finish and merge there if requested. Then report the task name and revision, ask the user to close that window, and have the master agent run `purge <name>` from the source worktree. Stop before purging from the task window; its open workspace can block removal.
 - `cancel <name>` abandons an unmerged task. Preview with `--dry-run` and review ignored files. Use `--discard` only with explicit authorization to discard uncommitted changes. Cancellation retains the branch and persistent task data.
-- `cleanup <name>` removes one previously merged task; `cleanup --merged` removes all merged tasks in the current project. Run removal from the source worktree and preview with `--dry-run`. An explicit cleanup request purges task data and isolated Compose volumes by default; use `--keep-data` to preserve them. `cleanup --dry-run` without a selector inspects orphan records.
+- Use `purge` when the user wants all task resources removed. Use `cancel` when they want the worktree gone but want to keep the branch and task data.
 - Run `doctor` for tool and project diagnostics. If Worktrunk is missing, report its installation command. Get approval before running `update --apply` or a system package manager command.
 
 For native service configuration, read [service setup](../parallel-workspace-service-setup/SKILL.md). For Compose configuration design, read [Docker Compose Patterns](../../upstream/docker-compose-patterns/SKILL.md).

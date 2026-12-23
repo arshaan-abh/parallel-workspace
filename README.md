@@ -1,6 +1,6 @@
 # parallel-workspace
 
-A skill for running agent tasks concurrently in separate Git worktrees. Each task has its own branch, ports, data directory, and Chromium profile. Worktrunk creates and removes the worktrees; the runner manages task setup and cleanup.
+A skill for running agent tasks concurrently in separate Git worktrees. Each task has its own branch, ports, data directory, and Chromium profile. Worktrunk creates and removes the worktrees; the runner manages task setup and purge.
 
 ## Quick start
 
@@ -27,14 +27,14 @@ node "<skill directory>/scripts/tasks.mts" check redesign-dashboard
 
 `--editor <profile>` opens the task in the selected editor. Built-in profiles are `vscode`, `vscode-insiders`, `vscodium`, `cursor`, and `zed`. If the current editor is unknown or its launcher is unavailable, the agent asks before choosing another option.
 
-## Work and cleanup
+## Work and purge
 
 Worktrees separate task files and branches. `check` verifies the active worktree and branch; it does not enforce filesystem permissions. Lifecycle commands and `run` use the caller's permissions, so review unfamiliar project installers, checks, and Compose files before running them.
 
 - `pause <name>` stops services while keeping the worktree and task data.
-- Before merging, review `merge <name> --dry-run` from the source worktree. If the task's VS Code window is open, finish there and close it; then have the master agent run `merge <name>` from the source worktree. A successful merge removes the worktree and safely integrated branch, then releases ports. Use `--keep-worktree` to retain the worktree and branch. Task data and Compose volumes stay unless you pass `--purge-data`.
-- `cleanup <name-or-id> [--dry-run]` removes one merged task and purges its task data and isolated Compose volumes by default. `cleanup --merged [--dry-run]` handles all merged tasks in the project; `--keep-data` preserves task data. With no selector, cleanup only releases records for missing worktrees.
-- In chat, you can simply ask the agent to “purge” or “fully clean” a task. It uses `merge --purge-data` when merging was requested, or `cleanup <name>` for an already merged task, and verifies the resources were removed. For an unmerged task, it asks whether to merge or discard the task's work first.
+- `merge <name> [--dry-run]` integrates the finished task and keeps its worktree, branch, task data, Compose resources, port leases, and registry entry.
+- `purge <name-or-id> [--dry-run]` removes all resources for one task, including its worktree, branch, services and Compose volumes, task data, port leases, and registry entry. It discards unmerged or uncommitted task work. `purge --merged [--dry-run]` removes all merged tasks in the project. Run purge from the source worktree, after closing the task's editor window.
+- In chat, simply ask the agent to merge a task and purge it when you're ready. The agent previews each operation and reports what it removed.
 - `cancel <name>` removes an abandoned task worktree but keeps its branch and task data. Review ignored files before using `--discard` to remove uncommitted changes.
 
 For the complete terminal command list, run:

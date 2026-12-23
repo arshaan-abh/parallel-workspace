@@ -4,13 +4,13 @@ The main [parallel-workspace skill](../SKILL.md) loads these instructions on dem
 
 | Companion                                                               | When to use it                                                                                            |
 | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| [Task lifecycle](skills/parallel-workspace-task-lifecycle/SKILL.md)     | Start, resume, assign, inspect, synchronize, finish, merge, cancel, or clean up a registered task.        |
+| [Task lifecycle](skills/parallel-workspace-task-lifecycle/SKILL.md)     | Start, resume, assign, inspect, synchronize, finish, merge, cancel, or purge a registered task.           |
 | [Worktrunk](upstream/worktrunk/SKILL.md)                                | Diagnose Worktrunk targeting, configuration, or shell integration. Start with `doctor` for managed tasks. |
 | [Docker Compose Patterns](upstream/docker-compose-patterns/SKILL.md)    | Author or review a target project's Compose configuration when that project uses Docker.                  |
 | [Service setup](skills/parallel-workspace-service-setup/SKILL.md)       | Configure task-owned services, ports, and development data using repository settings.                     |
 | [Project verification](skills/parallel-workspace-verification/SKILL.md) | Verify task changes or browser behavior and run this repository's integration tests.                      |
 
-Read only the lifecycle or companion reference relevant to the user's request. Use upstream skills for tool-specific material and Docker Compose Patterns for configuration design. Route startup, shutdown, and removal of managed Compose stacks through the lowercase runner commands, including when an upstream guide offers lifecycle examples. Use task commands to create, merge, and remove registered worktrees so the registry and resource ownership stay synchronized.
+Read only the lifecycle or companion reference relevant to the user's request. Use upstream skills for tool-specific material and Docker Compose Patterns for configuration design. Route startup, shutdown, and removal of managed Compose stacks through the lowercase runner commands, including when an upstream guide offers lifecycle examples. Use task commands to create, merge, and purge registered worktrees so the registry and resource ownership stay synchronized.
 
 ## Upstream versions
 

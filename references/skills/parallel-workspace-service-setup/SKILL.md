@@ -15,7 +15,7 @@ Use the [configuration reference](../../../README.md#configuration) for the sett
 
 ## Compose services
 
-Use [Docker's Compose skill](../../upstream/docker-compose-patterns/SKILL.md) for configuration design, including Compose schema, health checks, and dependency ordering. Treat its runtime examples as background material. For registered tasks, `start` and `resume` start services with the task snapshot and assigned host ports. `pause` stops services while retaining the workspace. `merge` removes the task containers and networks after integration, preserving volumes by default. Explicit `cleanup <name>` purges task data and isolated Compose volumes by default; pass `--keep-data` to preserve them.
+Use [Docker's Compose skill](../../upstream/docker-compose-patterns/SKILL.md) for configuration design, including Compose schema, health checks, and dependency ordering. Treat its runtime examples as background material. For registered tasks, `start` and `resume` start services with the task snapshot and assigned host ports. `pause` stops services while retaining the workspace. `merge` keeps task resources. `purge <name>` stops and removes task containers, networks, and isolated volumes, then removes the task data and worktree.
 
 Use task-local bind mounts, Compose-managed volumes, and project-scoped networking. The runner rejects fixed container names, external volumes and networks, and shared host namespaces. Validate changes with `docker compose config --quiet` from the Compose project directory to avoid dumping the rendered configuration. Keep existing projects on native services when that is how they run.
 

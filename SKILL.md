@@ -1,6 +1,6 @@
 ---
 name: parallel-workspace
-description: Manage parallel agent tasks in separate Git worktrees. Use when a user asks to start or resume a task, assign an owner, inspect its status, sync, pause, finish, merge, clean up, or diagnose the workspace.
+description: Manage parallel agent tasks in separate Git worktrees. Use when a user asks to start or resume a task, assign an owner, inspect its status, sync, pause, finish, merge, purge, or diagnose the workspace.
 ---
 
 # Parallel workspace
@@ -16,7 +16,7 @@ Accept ordinary task requests in chat. Users do not need to name this skill or t
 - On start and resume, the runner uses Worktrunk `step copy-ignored --require-include` before installing dependencies or starting services. Only files selected by `.worktreeinclude` or Worktrunk's `step.copy-ignored.include` setting are copied; without an allowlist, nothing is copied.
 - For code or behavior changes, run the smallest relevant project checks and report what ran. If no suitable check exists or you skip it, say why.
 - Manage registered worktrees and services through the runner so registry and resource ownership stay consistent.
-- Treat a request to purge or fully clean a task as a request to remove every task-owned resource. For a merged task, run `cleanup <name>`; for a task the user also asked to merge, use `merge <name> --purge-data`. Verify the worktree, branch, registry record, port leases, task data, and isolated Compose volumes are gone. If cleanup is blocked or incomplete, report what remains and why; retry after the blocker is cleared, and don't claim success until removal is verified. Never purge unmerged work without first getting the user's choice to merge it or discard it.
+- `merge` integrates a finished task and retains its task resources. `purge` removes every task-owned resource, including the worktree, branch, services and volumes, task data, port leases, and registry record. A purge request authorizes discarding unmerged task changes. Run purge outside the task worktree; ask the user to close its editor window first if it is open. Preview with `purge <name> --dry-run` and verify the removal result; if blocked, report what remains and why and retry after the blocker is cleared.
 
 ## Execution boundary
 

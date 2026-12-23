@@ -36,9 +36,9 @@ const wtAvailable = (() => {
 if (process.env.PARALLEL_WORKSPACE_REQUIRE_WT)
   assert.ok(wtAvailable, 'CI requires the real Worktrunk executable')
 
-test('help lists lowercase commands and identifies cleanup selectors as names or IDs', () => {
+test('help lists lowercase commands and identifies purge selectors as names or IDs', () => {
   const output = execFileSync(process.execPath, [cli, '--help'], { encoding: 'utf8' })
-  assert.match(output, /cleanup \[name-or-id\]/)
+  assert.match(output, /purge \[name-or-id\]/)
   assert.match(output, /^start <name>/m)
 
   const uppercase = spawnSync(process.execPath, [cli, 'LIST', '--json'], { encoding: 'utf8' })
@@ -433,7 +433,7 @@ test(
 )
 
 test(
-  'installs, finishes, validates, fast-forwards, and cleans the merged task',
+  'installs, finishes, validates, fast-forwards, then purges task resources separately',
   { skip: !wtAvailable },
   async t => {
     const { source, command, configure } = fixture(t)
@@ -463,31 +463,30 @@ test(
     configure({})
     const merged = await command(source, 'MERGE', 'feature')
     assert.equal(merged.state, 'merged')
-    assert.ok(!existsSync(task.path))
-    assert.equal(git(source, 'branch', '--list', task.branch), '')
-    assert.equal((await command<Result[]>(source, 'LIST')).length, 0)
+    assert.ok(existsSync(task.path))
+    assert.equal(git(source, 'branch', '--list', task.branch).trim(), task.branch)
+    assert.equal((await command<Result[]>(source, 'LIST')).length, 1)
     assert.equal(git(source, 'rev-parse', 'HEAD'), merged.revision)
     assert.ok(existsSync(task.data))
-    const preview = await command<{ cleanup: { taskData: string; composeVolumes: string } }>(
+    const preview = await command<{ purge: { taskData: string; composeVolumes: string } }>(
       source,
-      'CLEANUP',
+      'PURGE',
       task.name,
       '--dry-run',
     )
-    assert.equal(preview.cleanup.taskData, 'purge')
-    assert.equal(preview.cleanup.composeVolumes, 'purge')
-    const cleanup = await command<{ cleanup: { taskDataPurged: boolean } }>(
-      source,
-      'CLEANUP',
-      task.name,
-    )
-    assert.equal(cleanup.cleanup.taskDataPurged, true)
+    assert.equal(preview.purge.taskData, 'remove')
+    assert.equal(preview.purge.composeVolumes, 'none')
+    const purged = await command<{ purge: { taskDataPurged: boolean } }>(source, 'PURGE', task.name)
+    assert.equal(purged.purge.taskDataPurged, true)
+    assert.ok(!existsSync(task.path))
+    assert.equal(git(source, 'branch', '--list', task.branch), '')
+    assert.equal((await command<Result[]>(source, 'LIST')).length, 0)
     assert.ok(!existsSync(task.data))
   },
 )
 
 test(
-  'kept merged tasks can be previewed and removed in project cleanup',
+  'purge --merged previews and removes every merged task resource',
   { skip: !wtAvailable },
   async t => {
     const { source, command, configure } = fixture(t)
@@ -495,36 +494,31 @@ test(
     const task = await command(source, 'START', 'feature')
     writeFileSync(join(task.path, 'shared.txt'), 'feature\n')
     await command(task.path, 'FINISH', task.name, '--all', '--message', 'Feature')
-    const merged = await command(source, 'MERGE', task.name, '--keep-worktree')
+    const merged = await command(source, 'MERGE', task.name)
     assert.equal(merged.state, 'merged')
     assert.ok(existsSync(task.path))
     assert.ok(git(source, 'branch', '--list', task.branch).trim().endsWith(task.branch))
     const preview = await command<
       Array<{
-        cleaned: boolean
-        cleanup: { worktree: string; taskData: string; composeVolumes: string }
+        purged: boolean
+        purge: { worktree: string; taskData: string; composeVolumes: string }
       }>
-    >(source, 'CLEANUP', '--merged', '--dry-run')
+    >(source, 'PURGE', '--merged', '--dry-run')
     assert.equal(preview.length, 1)
-    assert.equal(preview[0].cleaned, false)
-    assert.equal(preview[0].cleanup.worktree, 'remove')
-    assert.equal(preview[0].cleanup.taskData, 'purge')
-    assert.equal(preview[0].cleanup.composeVolumes, 'purge')
-    const cleanup = await command<
-      Array<{ cleaned: boolean; cleanup: { taskDataRetained: boolean } }>
-    >(source, 'CLEANUP', '--merged', '--keep-data')
-    assert.equal(cleanup.length, 1)
-    assert.equal(cleanup[0].cleaned, true)
-    assert.equal(cleanup[0].cleanup.taskDataRetained, true)
+    assert.equal(preview[0].purged, false)
+    assert.equal(preview[0].purge.worktree, 'remove')
+    assert.equal(preview[0].purge.taskData, 'remove')
+    assert.equal(preview[0].purge.composeVolumes, 'none')
+    const purged = await command<Array<{ purged: boolean; purge: { taskDataPurged: boolean } }>>(
+      source,
+      'PURGE',
+      '--merged',
+    )
+    assert.equal(purged.length, 1)
+    assert.equal(purged[0].purged, true)
+    assert.equal(purged[0].purge.taskDataPurged, true)
     assert.ok(!existsSync(task.path))
     assert.equal(git(source, 'branch', '--list', task.branch), '')
-    assert.ok(existsSync(task.data))
-    const dataCleanup = await command<
-      Array<{ cleaned: boolean; cleanup: { taskDataPurged: boolean } }>
-    >(source, 'CLEANUP', '--merged')
-    assert.equal(dataCleanup.length, 1)
-    assert.equal(dataCleanup[0].cleaned, true)
-    assert.equal(dataCleanup[0].cleanup.taskDataPurged, true)
     assert.ok(!existsSync(task.data))
   },
 )
@@ -586,7 +580,7 @@ test(
 )
 
 test(
-  'a failed bootstrap can resume and orphan cleanup releases only missing worktrees',
+  'a failed bootstrap can resume and purge a missing task worktree',
   { skip: !wtAvailable },
   async t => {
     const { source, command, configure } = fixture(t)
@@ -602,8 +596,14 @@ test(
     assert.deepEqual(restored.ports, interrupted.ports)
     const unrelated = await command(source, 'START', 'other')
     git(source, 'worktree', 'remove', restored.path)
-    assert.equal((await command<Result[]>(source, 'CLEANUP', '--dry-run'))[0].cleaned, false)
-    assert.equal((await command<Result[]>(source, 'CLEANUP'))[0].cleaned, true)
+    const preview = await command<{ purge: { worktree: string } }>(
+      source,
+      'PURGE',
+      'interrupted',
+      '--dry-run',
+    )
+    assert.equal(preview.purge.worktree, 'already-removed')
+    assert.equal((await command<{ purged: boolean }>(source, 'PURGE', 'interrupted')).purged, true)
     assert.deepEqual(
       (await command<Result[]>(source, 'LIST')).map(task => task.path),
       [unrelated.path],
@@ -876,36 +876,29 @@ test(
       execFileSync('docker', ['volume', 'inspect', volume], { stdio: 'pipe' })
 
     configure({ check: ['node', '-e', ''] })
-    const cleanupTask = await command(source, 'START', 'clean')
-    assert.ok(cleanupTask.compose)
-    const cleanupVolume = `${cleanupTask.compose.project}_data`
-    volumes.add(cleanupVolume)
-    writeFileSync(join(cleanupTask.path, 'cleanup.txt'), 'cleanup test\n')
-    await command(
-      cleanupTask.path,
-      'FINISH',
-      cleanupTask.name,
-      '--all',
-      '--message',
-      'Cleanup test',
-    )
-    await command(source, 'MERGE', cleanupTask.name)
-    execFileSync('docker', ['volume', 'inspect', cleanupVolume], { stdio: 'pipe' })
-    const cleanupPreview = await command<{
-      cleanup: { taskData: string; composeVolumes: string }
-    }>(source, 'CLEANUP', cleanupTask.name, '--dry-run')
-    assert.equal(cleanupPreview.cleanup.taskData, 'purge')
-    assert.equal(cleanupPreview.cleanup.composeVolumes, 'purge')
-    const cleaned = await command<{ cleanup: { composeVolumesPurged: boolean } }>(
+    const purgeTask = await command(source, 'START', 'purge')
+    assert.ok(purgeTask.compose)
+    const purgeVolume = `${purgeTask.compose.project}_data`
+    volumes.add(purgeVolume)
+    writeFileSync(join(purgeTask.path, 'purge.txt'), 'purge test\n')
+    await command(purgeTask.path, 'FINISH', purgeTask.name, '--all', '--message', 'Purge test')
+    await command(source, 'MERGE', purgeTask.name)
+    execFileSync('docker', ['volume', 'inspect', purgeVolume], { stdio: 'pipe' })
+    const purgePreview = await command<{
+      purge: { taskData: string; composeVolumes: string }
+    }>(source, 'PURGE', purgeTask.name, '--dry-run')
+    assert.equal(purgePreview.purge.taskData, 'remove')
+    assert.equal(purgePreview.purge.composeVolumes, 'remove')
+    const purged = await command<{ purge: { composeVolumesPurged: boolean } }>(
       source,
-      'CLEANUP',
-      cleanupTask.name,
+      'PURGE',
+      purgeTask.name,
     )
-    assert.equal(cleaned.cleanup.composeVolumesPurged, true)
+    assert.equal(purged.purge.composeVolumesPurged, true)
     assert.throws(() =>
-      execFileSync('docker', ['volume', 'inspect', cleanupVolume], { stdio: 'pipe' }),
+      execFileSync('docker', ['volume', 'inspect', purgeVolume], { stdio: 'pipe' }),
     )
-    volumes.delete(cleanupVolume)
+    volumes.delete(purgeVolume)
 
     writeFileSync(
       join(source, 'compose.yaml'),
