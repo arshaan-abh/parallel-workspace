@@ -135,7 +135,7 @@ export function prepareCompose(task: Task, save: () => void) {
   for (const [label, service] of Object.entries(model.services)) {
     if (service.container_name) {
       throw Error(
-        `Compose service ${label} sets a fixed container name. Remove container_name from the development Compose file or retry with TASK-RESUME ${task.name} --skip-compose.`,
+        `Compose service ${label} sets a fixed container name. Remove container_name from the development Compose file or retry with resume ${task.name} --skip-compose.`,
       )
     }
     if (

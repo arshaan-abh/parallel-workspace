@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import {
   cpSync,
   existsSync,
@@ -36,9 +36,15 @@ const wtAvailable = (() => {
 if (process.env.PARALLEL_WORKSPACE_REQUIRE_WT)
   assert.ok(wtAvailable, 'CI requires the real Worktrunk executable')
 
-test('help identifies cleanup selectors as names or IDs', () => {
+test('help lists lowercase commands and identifies cleanup selectors as names or IDs', () => {
   const output = execFileSync(process.execPath, [cli, '--help'], { encoding: 'utf8' })
-  assert.match(output, /TASK-CLEANUP \[name-or-id\]/)
+  assert.match(output, /cleanup \[name-or-id\]/)
+  assert.match(output, /^start <name>/m)
+  assert.doesNotMatch(output, /TASK-/)
+
+  const legacy = spawnSync(process.execPath, [cli, 'TASK-LIST', '--json'], { encoding: 'utf8' })
+  assert.equal(legacy.status, 1)
+  assert.match(legacy.stdout, /Unknown command/)
 })
 
 type Result = {
@@ -91,10 +97,14 @@ function fixture(t: TestContext) {
     ...args: string[]
   ): Promise<T> => {
     try {
-      const { stdout } = await exec(process.execPath, [cli, `TASK-${action}`, '--json', ...args], {
-        cwd,
-        env,
-      })
+      const { stdout } = await exec(
+        process.execPath,
+        [cli, action.toLowerCase(), '--json', ...args],
+        {
+          cwd,
+          env,
+        },
+      )
       return stdout ? (JSON.parse(stdout) as T) : (undefined as T)
     } catch (error) {
       const failed = error as Error & { stdout?: string; stderr?: string }
@@ -261,7 +271,7 @@ test(
     writeFileSync(editor, script, { mode: 0o700 })
     const { stdout } = await exec(
       process.execPath,
-      [join(installed, 'scripts', 'tasks.mts'), 'TASK-START', 'editor-smoke', '--open', '--json'],
+      [join(installed, 'scripts', 'tasks.mts'), 'start', 'editor-smoke', '--open', '--json'],
       { cwd: source, env: editorEnv },
     )
     const task: Result = JSON.parse(stdout)
@@ -279,7 +289,7 @@ test(
     )
     const failed = await exec(
       process.execPath,
-      [join(installed, 'scripts', 'tasks.mts'), 'TASK-RESUME', 'editor-smoke', '--open', '--json'],
+      [join(installed, 'scripts', 'tasks.mts'), 'resume', 'editor-smoke', '--open', '--json'],
       { cwd: source, env: { ...env, PARALLEL_WORKSPACE_CODE: editor } },
     )
     const failedTask: Result = JSON.parse(failed.stdout)
@@ -353,7 +363,7 @@ test(
     const otherHome = join(home, 'another-registry')
     const otherEnv = { ...env, PARALLEL_WORKSPACE_HOME: otherHome }
     const other = async (action: string, name: string) => {
-      const { stdout } = await exec(process.execPath, [cli, `TASK-${action}`, name, '--json'], {
+      const { stdout } = await exec(process.execPath, [cli, action.toLowerCase(), name, '--json'], {
         cwd: source,
         env: otherEnv,
       })
@@ -603,10 +613,14 @@ test(
     const otherHome = join(env.PARALLEL_WORKSPACE_HOME, 'another-registry')
     const otherEnv = { ...env, PARALLEL_WORKSPACE_HOME: otherHome }
     const other = async (action: string) => {
-      const { stdout } = await exec(process.execPath, [cli, `TASK-${action}`, 'other', '--json'], {
-        cwd: source,
-        env: otherEnv,
-      })
+      const { stdout } = await exec(
+        process.execPath,
+        [cli, action.toLowerCase(), 'other', '--json'],
+        {
+          cwd: source,
+          env: otherEnv,
+        },
+      )
       return JSON.parse(stdout) as Result
     }
     try {
@@ -688,7 +702,7 @@ test(
         process.execPath,
         [
           cli,
-          'TASK-BROWSER',
+          'browser',
           task.name,
           '--wait',
           '--',

@@ -139,7 +139,7 @@ function help() {
         .map(flag => ` [--${flag}${valueFlags.has(flag) ? ' <value>' : ''}]`)
         .join('')
       const command = 'command' in action ? ' -- <command> [args...]' : ''
-      return `TASK-${name}${args}${flags}${command}\n  ${action.usage}`
+      return `${name.toLowerCase()}${args}${flags}${command}\n  ${action.usage}`
     })
     .join('\n')
 }
@@ -260,7 +260,7 @@ function overlaps(task: Task, registry: Registry) {
 
 function ensureManaged(task: Task) {
   if (task.state === 'canceling')
-    throw Error('Retry TASK-CANCEL to complete the interrupted cancellation')
+    throw Error('Retry cancel to complete the interrupted cancellation')
   verify(task)
 }
 
@@ -310,7 +310,7 @@ function assertMergedCleanup(task: Task, target: string) {
     verify(task)
     requireClean(task.path)
     if (ref(task.path) !== task.finished)
-      throw Error(`Task ${task.name} changed after merging. Preserve it with TASK-CANCEL.`)
+      throw Error(`Task ${task.name} changed after merging. Preserve it with cancel.`)
   }
   const base = baseRef(target, task.base)
   if (probeGit(target, 'merge-base', '--is-ancestor', task.finished, base).status !== 0)
@@ -318,7 +318,7 @@ function assertMergedCleanup(task: Task, target: string) {
   const branch = probeGit(target, 'show-ref', '--verify', '--quiet', `refs/heads/${task.branch}`)
   if (branch.status !== 0 && branch.status !== 1) throw Error(branch.stderr.trim())
   if (branch.status === 0 && ref(target, `refs/heads/${task.branch}`) !== task.finished)
-    throw Error(`Task branch ${task.branch} advanced after merging. Preserve it with TASK-CANCEL.`)
+    throw Error(`Task branch ${task.branch} advanced after merging. Preserve it with cancel.`)
 }
 
 function cleanupPreview(task: Task, purgeData = false, target?: string) {
@@ -650,10 +650,10 @@ async function diagnose(registry: Registry) {
 async function main() {
   const [raw, ...rest] = args
   if (!raw || raw === '--help' || raw === '-h') return help()
-  const key = raw.startsWith('TASK-') ? raw.slice(5) : ''
-  if (!Object.hasOwn(actions, key))
-    throw Error('Unknown command. Run with --help for the command list.')
-  const action = key as Action
+  const action = (Object.keys(actions) as Action[]).find(
+    candidate => candidate.toLowerCase() === raw,
+  )
+  if (!action) throw Error('Unknown command. Run with --help for the command list.')
   const spec = actions[action]
   const separator = rest.indexOf('--')
   const command = separator === -1 ? [] : rest.slice(separator + 1)
@@ -677,7 +677,7 @@ async function main() {
   if (name) requireName(name)
   const owner = values.owner === undefined ? undefined : ownerLabel(values.owner)
   if (action === 'ASSIGN' && Boolean(values.clear) === (owner !== undefined))
-    throw Error('Use TASK-ASSIGN <name> --owner <label> or TASK-ASSIGN <name> --clear')
+    throw Error('Use assign <name> --owner <label> or assign <name> --clear')
   if (values['skip-compose'] && values['with-compose'])
     throw Error('Choose either --skip-compose or --with-compose')
   if (action === 'MERGE' && values['keep-worktree'] && values['purge-data'])
@@ -686,9 +686,7 @@ async function main() {
     action === 'CLEANUP' &&
     ((values.merged && name) || (values['keep-data'] && !name && !values.merged))
   ) {
-    throw Error(
-      'Use TASK-CLEANUP <name-or-id> or TASK-CLEANUP --merged; --keep-data needs a selector',
-    )
+    throw Error('Use cleanup <name-or-id> or cleanup --merged; --keep-data needs a selector')
   }
 
   if (action === 'RUN' || action === 'BROWSER') {
@@ -742,9 +740,7 @@ async function main() {
           return { ...taskState(task), cleaned: true, cleanup }
         }
         if (task.state !== 'merged')
-          throw Error(
-            `TASK-CLEANUP only removes merged tasks. Use TASK-CANCEL for ${task.state} tasks.`,
-          )
+          throw Error(`cleanup only removes merged tasks. Use cancel for ${task.state} tasks.`)
         const target = cleanupTarget(task)
         if (values['dry-run']) return cleanupPreview(task, purgeData, target)
         const cleanup = await cleanupMergedTask(task, target, registry, save, purgeData)
@@ -759,7 +755,7 @@ async function main() {
           task => samePath(task.project, current.project) && task.state === 'merged',
         )
         if (activeTasks.some(task => inside(task.path, cwd)))
-          throw Error('Run TASK-CLEANUP --merged from the source worktree')
+          throw Error('Run cleanup --merged from the source worktree')
         const results = []
         for (const task of [...activeTasks, ...retainedTasks]) {
           try {
@@ -830,7 +826,7 @@ async function main() {
       )
       if (existing) {
         assertCurrentTaskPath(existing)
-        throw Error(`Task ${name} already exists. Use TASK-RESUME.`)
+        throw Error(`Task ${name} already exists. Use resume.`)
       }
       const source = worktrees(current.path)[0]?.path ?? current.path
       const cfg = config(current.project)
@@ -898,7 +894,7 @@ async function main() {
       const task = select(registry, name)
       if (values.clear) delete task.owner
       else if (owner) task.owner = owner
-      else throw Error('Use TASK-ASSIGN <name> --owner <label> or TASK-ASSIGN <name> --clear')
+      else throw Error('Use assign <name> --owner <label> or assign <name> --clear')
       save()
       return taskState(task)
     }
@@ -940,7 +936,7 @@ async function main() {
         }
         if (existsSync(task.path)) {
           verify(task)
-          if (inside(task.path, cwd)) throw Error('Run TASK-CANCEL from the source worktree')
+          if (inside(task.path, cwd)) throw Error('Run cancel from the source worktree')
           if (!values.discard) requireClean(task.path)
           worktrunk(cwd)
         }
@@ -985,7 +981,7 @@ async function main() {
           ).stdout?.trim()
           if (!remote || !merge)
             throw Error(
-              `Base branch ${task.base} has no configured upstream. Configure its upstream or retry TASK-SYNC without --fetch.`,
+              `Base branch ${task.base} has no configured upstream. Configure its upstream or retry sync without --fetch.`,
             )
           git(task.path, 'fetch', '--', remote)
           const upstream = probeGit(
@@ -1029,7 +1025,7 @@ async function main() {
           git(task.path, 'ls-files', '--others', '--exclude-standard', '-z')
         ) {
           throw Error(
-            'The worktree changed during validation. Review changes and run TASK-FINISH again.',
+            'The worktree changed during validation. Review changes and run finish again.',
           )
         }
         if (tree !== ref(task.path, 'HEAD^{tree}')) {
@@ -1044,7 +1040,7 @@ async function main() {
         task.state = 'finished'
       } else if (action === 'MERGE') {
         if (task.state !== 'finished' || task.finished !== ref(task.path))
-          throw Error('Run TASK-FINISH for this revision first')
+          throw Error('Run finish for this revision first')
         requireClean(task.path)
         const base = baseRef(task.path, task.base)
         const target = worktrees(task.path).find(tree => tree.branch === task.base)?.path
@@ -1061,7 +1057,7 @@ async function main() {
           probeGit(task.path, 'merge-base', '--is-ancestor', before, task.finished).status !== 0 &&
           probeGit(task.path, 'merge-base', '--is-ancestor', task.finished, before).status !== 0
         ) {
-          throw Error('The base branch advanced. Run TASK-SYNC and TASK-FINISH.')
+          throw Error('The base branch advanced. Run sync and finish.')
         }
         if (values['dry-run']) {
           let cleanupBlockedReason: string | undefined
@@ -1089,7 +1085,7 @@ async function main() {
         }
         if (!values['keep-worktree'] && inside(task.path, cwd))
           throw Error(
-            'Run TASK-MERGE from the source worktree for automatic cleanup, or pass --keep-worktree',
+            'Run merge from the source worktree for automatic cleanup, or pass --keep-worktree',
           )
         if (values['purge-data']) taskDataPath(task)
         const check = config(task.project).check ?? stack(task.path).check
@@ -1149,7 +1145,7 @@ async function main() {
           return { ...taskState(task), cleanup }
         } catch (error) {
           throw Error(
-            `Merge completed, but task cleanup failed: ${String(error)}. Retry with TASK-CLEANUP ${task.name}.`,
+            `Merge completed, but task cleanup failed: ${String(error)}. Retry with cleanup ${task.name}.`,
           )
         }
       }

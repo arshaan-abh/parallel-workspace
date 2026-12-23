@@ -18,23 +18,23 @@ Start a task called redesign-dashboard and implement the dashboard redesign.
 
 The agent derives a short name if needed, reuses a matching task, and uses the project's base and service settings. It starts isolated Compose when the task needs it and the setup is safe. Ask for a different base, skip Compose, or open VS Code to override those defaults. If a required service cannot start safely, the agent should find a project-supported alternative or stop before editing.
 
-After startup, the agent continues from the returned worktree path and runs `TASK-CHECK <name>` before editing. If handing off to another chat, say the task is already active and provide that path. To start or check a task directly, run the skill script from the source project:
+After startup, the agent continues from the returned worktree path and runs `check <name>` before editing. If handing off to another chat, say the task is already active and provide that path. To start or check a task directly, run the skill script from the source project:
 
 ```text
-node "<skill directory>/scripts/tasks.mts" TASK-START redesign-dashboard --open
-node "<skill directory>/scripts/tasks.mts" TASK-CHECK redesign-dashboard
+node "<skill directory>/scripts/tasks.mts" start redesign-dashboard --open
+node "<skill directory>/scripts/tasks.mts" check redesign-dashboard
 ```
 
 `--open` reports whether the VS Code CLI accepted the launch request. If launch fails, the worktree path remains available to open manually.
 
 ## Work and cleanup
 
-Worktrees separate task files and branches. `TASK-CHECK` verifies the active worktree and branch; it does not enforce filesystem permissions. Lifecycle commands and `TASK-RUN` use the caller's permissions, so review unfamiliar project installers, checks, and Compose files before running them.
+Worktrees separate task files and branches. `check` verifies the active worktree and branch; it does not enforce filesystem permissions. Lifecycle commands and `run` use the caller's permissions, so review unfamiliar project installers, checks, and Compose files before running them.
 
-- `TASK-PAUSE <name>` stops services while keeping the worktree and task data.
-- Before merging, review `TASK-MERGE <name> --dry-run` from the source worktree. A successful merge removes the worktree and safely integrated branch, then releases ports. Use `--keep-worktree` to retain the worktree and branch. Task data and Compose volumes stay unless you pass `--purge-data`.
-- `TASK-CLEANUP <name-or-id> [--dry-run]` removes one merged task and purges its task data and isolated Compose volumes by default. `TASK-CLEANUP --merged [--dry-run]` handles all merged tasks in the project; `--keep-data` preserves task data. With no selector, cleanup only releases records for missing worktrees.
-- `TASK-CANCEL <name>` removes an abandoned task worktree but keeps its branch and task data. Review ignored files before using `--discard` to remove uncommitted changes.
+- `pause <name>` stops services while keeping the worktree and task data.
+- Before merging, review `merge <name> --dry-run` from the source worktree. A successful merge removes the worktree and safely integrated branch, then releases ports. Use `--keep-worktree` to retain the worktree and branch. Task data and Compose volumes stay unless you pass `--purge-data`.
+- `cleanup <name-or-id> [--dry-run]` removes one merged task and purges its task data and isolated Compose volumes by default. `cleanup --merged [--dry-run]` handles all merged tasks in the project; `--keep-data` preserves task data. With no selector, cleanup only releases records for missing worktrees.
+- `cancel <name>` removes an abandoned task worktree but keeps its branch and task data. Review ignored files before using `--discard` to remove uncommitted changes.
 
 For the complete terminal command list, run:
 
@@ -46,7 +46,7 @@ node "<skill directory>/scripts/tasks.mts" --help
 
 The task registry defaults to `~/.parallel-workspace`; `PARALLEL_WORKSPACE_HOME` selects another registry. Port leases coordinate across local registries through a machine-wide store at the same default path. Set `PARALLEL_WORKSPACE_PORT_HOME` to move it, and keep that path consistent for sessions that share port reservations. `PARALLEL_WORKSPACE_WT` and `PARALLEL_WORKSPACE_CODE` select specific executables.
 
-Put shared defaults in `config.json` inside the registry. Override them for one repository with `parallel-workspace.json` in its common Git directory. `TASK-DOCTOR` reports detected settings and the project config path.
+Put shared defaults in `config.json` inside the registry. Override them for one repository with `parallel-workspace.json` in its common Git directory. `doctor` reports detected settings and the project config path.
 
 ```json
 {
