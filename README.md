@@ -32,7 +32,7 @@ node "<skill directory>/scripts/tasks.mts" check redesign-dashboard
 Worktrees separate task files and branches. `check` verifies the active worktree and branch; it does not enforce filesystem permissions. Lifecycle commands and `run` use the caller's permissions, so review unfamiliar project installers, checks, and Compose files before running them.
 
 - `pause <name>` stops services while keeping the worktree and task data.
-- Before merging, review `merge <name> --dry-run` from the source worktree. A successful merge removes the worktree and safely integrated branch, then releases ports. Use `--keep-worktree` to retain the worktree and branch. Task data and Compose volumes stay unless you pass `--purge-data`.
+- Before merging, review `merge <name> --dry-run` from the source worktree. If the task's VS Code window is open, finish there and close it; then have the master agent run `merge <name>` from the source worktree. A successful merge removes the worktree and safely integrated branch, then releases ports. Use `--keep-worktree` to retain the worktree and branch. Task data and Compose volumes stay unless you pass `--purge-data`.
 - `cleanup <name-or-id> [--dry-run]` removes one merged task and purges its task data and isolated Compose volumes by default. `cleanup --merged [--dry-run]` handles all merged tasks in the project; `--keep-data` preserves task data. With no selector, cleanup only releases records for missing worktrees.
 - `cancel <name>` removes an abandoned task worktree but keeps its branch and task data. Review ignored files before using `--discard` to remove uncommitted changes.
 
