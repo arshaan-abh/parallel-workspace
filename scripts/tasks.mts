@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { fileURLToPath } from 'node:url'
 import { compose, composeFiles, prepareCompose } from './compose.mts'
 import { startServices, stopServices } from './services.mts'
 import {
@@ -45,7 +46,7 @@ const actions = {
     name: true,
     usage: 'Restore an existing task',
   },
-  LIST: { flags: [], usage: 'List tasks across projects' },
+  LIST: { flags: [], usage: 'List tasks across projects with creation dates' },
   STATUS: {
     flags: [],
     name: 'optional',
@@ -78,7 +79,7 @@ const actions = {
     name: 'optional',
     usage: 'Remove a task worktree, branch, services, data, and registry record',
   },
-  DOCTOR: { flags: [], usage: 'Diagnose the environment and task registry' },
+  DOCTOR: { flags: [], usage: 'Diagnose tools, tasks, and old inactive worktrees for review' },
   UPDATE: {
     flags: ['apply'],
     usage: 'Report or apply an approved Worktrunk installation or update',
@@ -192,6 +193,7 @@ function taskState(task: Task) {
     data: task.dir,
     state: task.state,
     present: existsSync(task.path),
+    createdAt: task.createdAt ?? null,
     revision: task.finished,
     ports: task.ports,
     browserProfile: join(task.dir, 'browser'),
@@ -201,6 +203,50 @@ function taskState(task: Task) {
         ? { project: composeProjectName(task), ports: task.compose.ports }
         : undefined,
     error: task.error,
+  }
+}
+
+function handoffBlock(task: Task) {
+  return [
+    `Continue existing parallel task ${task.name}; do not create a nested task.`,
+    `Owner: ${task.owner ?? 'unassigned'}`,
+    `Worktree: ${task.path}`,
+    `Branch: ${task.branch}`,
+    `Check from the worktree: node "${fileURLToPath(import.meta.url)}" check ${task.name} --json`,
+  ].join('\n')
+}
+
+const staleTaskAgeDays = 30
+
+function ageInDays(createdAt: string | undefined, now = Date.now()) {
+  if (!createdAt) return null
+  const timestamp = Date.parse(createdAt)
+  if (!Number.isFinite(timestamp) || timestamp > now) return null
+  return Math.floor((now - timestamp) / 86_400_000)
+}
+
+function staleWorktreeReport(tasks: Task[]) {
+  const candidates = tasks.flatMap(task => {
+    const ageDays = ageInDays(task.createdAt)
+    if (ageDays === null || ageDays < staleTaskAgeDays || task.state === 'active') return []
+    return [
+      {
+        name: task.name,
+        owner: task.owner ?? null,
+        path: task.path,
+        branch: task.branch,
+        state: task.state,
+        present: existsSync(task.path),
+        createdAt: task.createdAt,
+        ageDays,
+      },
+    ]
+  })
+  return {
+    thresholdDays: staleTaskAgeDays,
+    policy:
+      'Non-active tasks at or above the age threshold are review candidates; nothing is removed automatically.',
+    candidates,
   }
 }
 
@@ -786,7 +832,12 @@ async function main() {
       }
       const report = { home, tools, requirements, worktrunkCommand }
       if (action !== 'DOCTOR') return report
-      return { ...report, project: diagnoseProject(), tasks: await diagnose(registry) }
+      return {
+        ...report,
+        project: diagnoseProject(),
+        tasks: await diagnose(registry),
+        staleWorktrees: staleWorktreeReport(registry.tasks),
+      }
     }
     if (action === 'PURGE') {
       if (name) {
@@ -872,6 +923,7 @@ async function main() {
         branch,
         base,
         dir,
+        createdAt: new Date().toISOString(),
         owner,
         ports: {},
         state: 'starting',
@@ -908,7 +960,10 @@ async function main() {
       else if (owner) task.owner = owner
       else throw Error('Use assign <name> --owner <label> or assign <name> --clear')
       save()
-      return taskState(task)
+      return {
+        ...taskState(task),
+        ...(task.owner ? { handoff: handoffBlock(task) } : {}),
+      }
     }
 
     const task = select(registry, name)
@@ -1149,7 +1204,13 @@ async function main() {
         editorError = error instanceof Error ? error.message : String(error)
       }
     }
-    return { ...taskState(task), editor, editorProfile, editorError }
+    return {
+      ...taskState(task),
+      editor,
+      editorProfile,
+      editorError,
+      ...(task.owner ? { handoff: handoffBlock(task) } : {}),
+    }
   }
   return result
 }

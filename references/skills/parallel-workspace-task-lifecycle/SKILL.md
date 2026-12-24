@@ -28,8 +28,8 @@ Review unfamiliar installer, check, and service commands before running them on 
 
 ## Inspect and work in a task
 
-- `list` shows tasks across projects. `status [name]` shows task resources and file overlap; without a name, run it from the source worktree to list that repository's tasks.
-- Owner labels appear in `list` and `status`. Use `assign <name> --owner <label>` to set or change one, or `assign <name> --clear` to remove it. Run the command from any worktree in the task's repository.
+- `list` shows tasks across projects, including their creation dates. `status [name]` shows task resources and file overlap; without a name, run it from the source worktree to list that repository's tasks.
+- Owner labels appear in `list` and `status`. Use `assign <name> --owner <label>` to set or change one, or `assign <name> --clear` to remove it. Run the command from any worktree in the task's repository. Assigning an owner returns a copyable `handoff` block; put it in a fenced code block in the response so the receiving agent can continue the existing worktree. This records ownership only and does not dispatch an agent.
 - Run `check <name>` from the assigned worktree before editing. Run `run <name> -- <program> [args...]` or `browser <name> [--wait] -- <chromium-executable> [args...]` there for authorized commands with the task's environment and browser profile. Use the reported Compose host ports for service connections.
 - `sync <name>` brings base changes into the task. With `--fetch`, it fetches and merges the base branch's configured upstream. Inspect and resolve conflicts in the task worktree.
 - `pause <name>` stops services while retaining the worktree, ports, and data.
@@ -43,5 +43,6 @@ Review unfamiliar installer, check, and service commands before running them on 
 - `cancel <name>` abandons an unmerged task. Preview with `--dry-run` and review ignored files. Use `--discard` only with explicit authorization to discard uncommitted changes. Cancellation retains the branch and persistent task data.
 - Use `purge` when the user wants all task resources removed. Use `cancel` when they want the worktree gone but want to keep the branch and task data.
 - Run `doctor` for tool and project diagnostics. If Worktrunk is missing, report its installation command. Get approval before running `update --apply` or a system package manager command.
+- `doctor` lists non-active tasks at least 30 days old as stale review candidates. The age and state are only hints: report the candidates for developer review and never clean them automatically.
 
 For native service configuration, read [service setup](../parallel-workspace-service-setup/SKILL.md). For Compose configuration design, read [Docker Compose Patterns](../../upstream/docker-compose-patterns/SKILL.md).

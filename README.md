@@ -37,11 +37,34 @@ Worktrees separate task files and branches. `check` verifies the active worktree
 - In chat, simply ask the agent to merge a task and purge it when you're ready. The agent previews each operation and reports what it removed.
 - `cancel <name>` removes an abandoned task worktree but keeps its branch and task data. Review ignored files before using `--discard` to remove uncommitted changes.
 
-For the complete terminal command list, run:
+## Terminal commands
 
-```text
-node "<skill directory>/scripts/tasks.mts" --help
-```
+Run the skill CLI with `node "<skill directory>/scripts/tasks.mts"`. The command syntax and descriptions below are generated from the CLI help definitions:
+
+<!-- BEGIN GENERATED COMMAND TABLE -->
+
+| Command                                                                                           | Description                                                         |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `start <name> [--base <branch>] [--open] [--skip-compose] [--owner <label>] [--editor <profile>]` | Create an isolated task worktree and optionally set its owner       |
+| `resume <name> [--open] [--skip-compose] [--with-compose] [--editor <profile>]`                   | Restore an existing task                                            |
+| `list`                                                                                            | List tasks across projects with creation dates                      |
+| `status [name]`                                                                                   | Show task status, resources, and overlapping files                  |
+| `assign <name> [--owner <label>] [--clear]`                                                       | Set or clear a task owner label                                     |
+| `sync <name> [--fetch]`                                                                           | Merge the local base or its fetched upstream into a task            |
+| `pause <name>`                                                                                    | Stop task services and keep its worktree                            |
+| `finish <name> [--message <text>] [--all]`                                                        | Validate and commit task changes                                    |
+| `merge <name> [--dry-run]`                                                                        | Validate and merge the finished task into its base branch           |
+| `cancel <name> [--dry-run] [--discard]`                                                           | Remove a task worktree and keep its branch                          |
+| `purge [name-or-id] [--dry-run] [--merged]`                                                       | Remove a task worktree, branch, services, data, and registry record |
+| `doctor`                                                                                          | Diagnose tools, tasks, and old inactive worktrees for review        |
+| `update [--apply]`                                                                                | Report or apply an approved Worktrunk installation or update        |
+| `check <name>`                                                                                    | Verify the current Git worktree and branch before editing           |
+| `run <name> -- <command> [args...]`                                                               | Run a command in the verified task with its environment             |
+| `browser <name> [--wait] -- <command> [args...]`                                                  | Launch a Chromium browser with a task-specific profile              |
+
+<!-- END GENERATED COMMAND TABLE -->
+
+Regenerate this table after changing CLI commands with `npm run docs:commands`.
 
 ## Configuration
 
