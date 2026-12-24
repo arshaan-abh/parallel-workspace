@@ -29,6 +29,7 @@ const startIndex = source.indexOf(start)
 const endIndex = source.indexOf(end)
 if (startIndex === -1 || endIndex <= startIndex)
   throw Error('README command table markers are missing')
+const newline = source.includes('\r\n') ? '\r\n' : '\n'
 
 const commandWidth = Math.max('Command'.length, ...commands.map(({ syntax }) => syntax.length + 2))
 const descriptionWidth = Math.max(
@@ -41,8 +42,8 @@ const table = [
   row('Command', 'Description'),
   row('-'.repeat(commandWidth), '-'.repeat(descriptionWidth)),
   ...commands.map(({ syntax, description }) => row(`\`${syntax}\``, description)),
-].join('\n')
-const replacement = `${start}\n\n${table}\n\n${end}`
+].join(newline)
+const replacement = [start, '', table, '', end].join(newline)
 const updated = `${source.slice(0, startIndex)}${replacement}${source.slice(endIndex + end.length)}`
 if (process.argv.includes('--check')) {
   if (updated !== source) {

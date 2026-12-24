@@ -860,12 +860,16 @@ test(
     assert.ok(restored.compose)
     assert.equal(restored.composeSkipped, undefined)
     inspectEnvironment()
+    for (const volume of volumes)
+      execFileSync('docker', ['volume', 'inspect', volume], { stdio: 'pipe' })
     await command(source, 'PURGE', 'one')
     await command(source, 'PURGE', 'two')
     assert.equal(readFileSync(join(source, 'compose.yaml'), 'utf8'), model)
     assert.equal(readFileSync(join(source, 'compose.override.yaml'), 'utf8'), override)
-    for (const volume of volumes)
-      execFileSync('docker', ['volume', 'inspect', volume], { stdio: 'pipe' })
+    for (const volume of volumes) {
+      assert.throws(() => execFileSync('docker', ['volume', 'inspect', volume], { stdio: 'pipe' }))
+      volumes.delete(volume)
+    }
 
     configure({ check: ['node', '-e', ''] })
     const purgeTask = await command(source, 'START', 'purge')
