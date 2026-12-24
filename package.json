@@ -8,6 +8,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "docs:commands": "node scripts/generate-command-docs.mts",
+    "docs:commands:check": "node scripts/generate-command-docs.mts --check",
     "lint": "biome lint --error-on-warnings scripts tests",
     "typecheck": "tsc",
     "test": "node --test tests/*.test.mts"

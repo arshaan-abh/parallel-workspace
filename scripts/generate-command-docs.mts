@@ -44,4 +44,11 @@ const table = [
 ].join('\n')
 const replacement = `${start}\n\n${table}\n\n${end}`
 const updated = `${source.slice(0, startIndex)}${replacement}${source.slice(endIndex + end.length)}`
-writeFileSync(readme, updated)
+if (process.argv.includes('--check')) {
+  if (updated !== source) {
+    console.error('README command table is out of date; run npm run docs:commands')
+    process.exitCode = 1
+  }
+} else {
+  writeFileSync(readme, updated)
+}
