@@ -293,25 +293,36 @@ function mergeTarget(task: Task, trees = worktrees(cwd)) {
   return target.path
 }
 
+function registeredTaskWorktree(task: Task) {
+  const tree = worktrees(cwd).find(candidate => samePath(candidate.path, task.path))
+  if (tree && tree.branch !== task.branch)
+    throw Error(
+      `Task path ${task.path} is registered on ${tree.branch ?? 'a detached HEAD'}, expected ${task.branch}`,
+    )
+  return tree
+}
+
 function purgePreview(task: Task) {
   const present = existsSync(task.path)
-  if (present) verify(task)
+  const registered = registeredTaskWorktree(task)
+  if (registered) verify(task)
   taskDataPath(task)
   const branch = probeGit(cwd, 'show-ref', '--verify', '--quiet', `refs/heads/${task.branch}`)
   if (branch.status !== 0 && branch.status !== 1) throw Error(branch.stderr.trim())
   const otherCheckout = worktrees(cwd).find(
     tree => tree.branch === task.branch && !samePath(tree.path, task.path),
   )
-  const hasUncommittedChanges = present && dirty(task.path)
+  const hasUncommittedChanges = registered ? dirty(task.path) : undefined
   return {
     ...taskState(task),
     dryRun: true,
     purged: false,
-    dirty: hasUncommittedChanges,
+    dirty: hasUncommittedChanges ?? null,
     purge: {
-      worktree: present ? 'remove' : 'already-removed',
+      worktree: present ? (registered ? 'remove' : 'remove-orphan-directory') : 'already-removed',
+      gitWorktreeRegistration: registered ? 'remove' : 'already-removed',
       branch: branch.status === 0 ? 'delete' : 'already-removed',
-      ignoredFiles: ignoredFiles(task),
+      ignoredFiles: registered ? ignoredFiles(task) : [],
       uncommittedChangesDiscarded: hasUncommittedChanges,
       unmergedTaskChangesDiscarded: task.state !== 'merged',
       taskData: 'remove',
@@ -359,16 +370,19 @@ async function purgeTask(task: Task, registry: Registry, save: () => void) {
   if (inside(task.path, cwd))
     throw Error(`Run purge from another worktree, outside the task worktree ${task.path}`)
   taskDataPath(task)
-  if (existsSync(task.path)) verify(task)
+  const present = existsSync(task.path)
+  const registered = registeredTaskWorktree(task)
+  if (registered) verify(task)
   const otherCheckout = worktrees(cwd).find(
     tree => tree.branch === task.branch && !samePath(tree.path, task.path),
   )
   if (otherCheckout)
     throw Error(`Task branch ${task.branch} is also checked out at ${otherCheckout.path}`)
-  const ignored = ignoredFiles(task)
-  const discarded = existsSync(task.path) && dirty(task.path)
+  const ignored = registered ? ignoredFiles(task) : []
+  const discarded = registered ? dirty(task.path) : undefined
   await stop(task, 'down', true)
-  if (existsSync(task.path)) {
+  // A prior interrupted purge may have removed the Git worktree registration but left this folder.
+  if (present && registered) {
     wt(cwd, 'remove', '--foreground', '--no-hooks', '--no-delete-branch', '--force', task.path)
   }
   const branch = probeGit(cwd, 'show-ref', '--verify', '--quiet', `refs/heads/${task.branch}`)
@@ -382,6 +396,7 @@ async function purgeTask(task: Task, registry: Registry, save: () => void) {
   releasePorts(task.id)
   return {
     worktreeRemoved: true,
+    gitWorktreeRegistrationRemoved: true,
     branchDeleted: true,
     ignoredFilesRemoved: ignored,
     taskDataPurged: true,
@@ -389,6 +404,7 @@ async function purgeTask(task: Task, registry: Registry, save: () => void) {
     portsReleased: true,
     registryRecordRemoved: true,
     uncommittedChangesDiscarded: discarded,
+    orphanDirectoryRemoved: present && !registered,
     unmergedTaskChangesDiscarded: task.state !== 'merged',
   }
 }
