@@ -15,10 +15,10 @@ Use the [configuration reference](../../../README.md#configuration) for the sett
 
 ## Compose services
 
-Use [Docker's Compose skill](../../upstream/docker-compose-patterns/SKILL.md) for configuration design, including Compose schema, health checks, and dependency ordering. Treat its runtime examples as background material. For registered tasks, `start` and `resume` start services with the task snapshot and assigned host ports. `pause` stops services while retaining the workspace. `merge` keeps task resources. `purge <name>` stops and removes task containers, networks, and isolated volumes, then removes the task data and worktree.
+For registered tasks, `start` and `resume` start services with the task snapshot and assigned host ports. `pause` stops services while retaining the workspace. `merge` keeps task resources. `purge <name>` stops and removes task containers, networks, isolated volumes, task data, and the worktree. Preserve the project's existing Compose design unless the requested work requires changing it.
 
 Use task-local bind mounts, Compose-managed volumes, and project-scoped networking. The runner rejects fixed container names, external volumes and networks, and shared host namespaces. Validate changes with `docker compose config --quiet` from the Compose project directory to avoid dumping the rendered configuration. Keep existing projects on native services when that is how they run.
 
 ## Verify the setup
 
-Use a disposable task for setup checks. Start it through `start`, read the actual endpoints from `status --json <name>`, and check the service's known health endpoint or a representative request. Pause the task and verify its endpoints stop responding. Resume and read the reported ports again. Use `cancel --dry-run` before removing the verification worktree.
+Use a disposable task for setup checks. Start it through `start`, read endpoints from `status <name> --json`, and check a known health endpoint or representative request. Pause the task and verify its endpoints stop responding. Resume and read the reported ports again. Preview removal with `purge <name> --dry-run` before cleanup.

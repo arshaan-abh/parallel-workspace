@@ -36,10 +36,8 @@ export type Task = {
   branch: string
   base: string
   dir: string
-  createdAt?: string
-  owner?: string
   ports: Record<string, number>
-  state: 'starting' | 'active' | 'paused' | 'finished' | 'merged' | 'canceling'
+  state: 'starting' | 'active' | 'paused' | 'finished' | 'merged'
   installed?: boolean
   finished?: string
   error?: string

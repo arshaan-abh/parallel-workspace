@@ -124,7 +124,7 @@ function fixture(t: TestContext) {
   }
   t.after(async () => {
     const tasks = await command<Result[]>(source, 'LIST').catch(() => [])
-    for (const task of tasks) await command(source, 'CANCEL', task.name, '--discard')
+    for (const task of tasks) await command(source, 'PURGE', task.name)
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
   return { source, home, command, configure, env }
@@ -158,8 +158,6 @@ test('a missing Worktrunk reports the install command before registering a task'
     doctor.project.file,
     join(realpathSync.native(join(source, '.git')), 'parallel-workspace.json'),
   )
-  const update = await command<{ worktrunkCommand: string[] }>(source, 'UPDATE')
-  assert.deepEqual(update.worktrunkCommand, doctor.worktrunkCommand)
   await assert.rejects(command(source, 'START', 'missing-tool'), error => {
     assert.ok(error instanceof Error)
     assert.ok(error.message.includes(doctor.worktrunkCommand.join(' ')))
@@ -273,10 +271,7 @@ test(
     }
     for (const companion of [
       'skills/parallel-workspace-task-lifecycle/SKILL.md',
-      'upstream/worktrunk/SKILL.md',
-      'upstream/worktrunk/reference/troubleshooting.md',
-      'upstream/docker-compose-patterns/SKILL.md',
-      'upstream/docker-compose-patterns/checks/verification.md',
+      'skills/parallel-workspace-worktrunk/SKILL.md',
       'skills/parallel-workspace-service-setup/SKILL.md',
       'skills/parallel-workspace-verification/SKILL.md',
     ]) {
@@ -377,15 +372,9 @@ test(
     await command(first.path, 'CHECK', 'one')
     writeFileSync(join(first.path, 'shared.txt'), 'task one\n')
     writeFileSync(join(second.path, 'shared.txt'), 'task two\n')
-    const status = await command(first.path, 'STATUS')
+    const status = await command(first.path, 'STATUS', 'one')
     assert.deepEqual(status.overlaps, [{ task: 'two', files: ['shared.txt'] }])
     assert.equal(readFileSync(join(source, 'shared.txt'), 'utf8').trim(), 'base')
-    await assert.rejects(command(source, 'CANCEL', 'one'), /Commit or resolve/)
-    await command(source, 'CANCEL', 'one', '--discard', '--dry-run')
-    assert.ok(existsSync(first.path))
-    await command(source, 'CANCEL', 'one', '--discard')
-    assert.ok(!existsSync(first.path))
-    assert.equal(git(source, 'branch', '--list', first.branch), first.branch)
   },
 )
 
@@ -413,8 +402,8 @@ test(
       return JSON.parse(stdout) as Result
     }
     t.after(async () => {
-      await other('CANCEL', 'two').catch(() => undefined)
-      await other('CANCEL', 'three').catch(() => undefined)
+      await other('PURGE', 'two').catch(() => undefined)
+      await other('PURGE', 'three').catch(() => undefined)
     })
     const [first, second] = await Promise.all([
       command(source, 'START', 'one'),
@@ -424,11 +413,11 @@ test(
       [first.ports.PORT, second.ports.PORT].sort((a, b) => a - b),
       [firstPort, firstPort + 1],
     )
-    await command(source, 'CANCEL', 'one')
+    await command(source, 'PURGE', 'one')
     const third = await other('START', 'three')
     assert.equal(third.ports.PORT, first.ports.PORT)
-    await other('CANCEL', 'two')
-    await other('CANCEL', 'three')
+    await other('PURGE', 'two')
+    await other('PURGE', 'three')
   },
 )
 
@@ -688,7 +677,7 @@ test(
       occupied.close()
       if (existsSync(join(otherHome, 'registry.json'))) {
         const registry = JSON.parse(readFileSync(join(otherHome, 'registry.json'), 'utf8'))
-        if (registry.tasks.length) await other('CANCEL')
+        if (registry.tasks.length) await other('PURGE')
       }
     }
 
@@ -868,8 +857,8 @@ test(
     assert.ok(restored.compose)
     assert.equal(restored.composeSkipped, undefined)
     inspectEnvironment()
-    await command(source, 'CANCEL', 'one')
-    await command(source, 'CANCEL', 'two')
+    await command(source, 'PURGE', 'one')
+    await command(source, 'PURGE', 'two')
     assert.equal(readFileSync(join(source, 'compose.yaml'), 'utf8'), model)
     assert.equal(readFileSync(join(source, 'compose.override.yaml'), 'utf8'), override)
     for (const volume of volumes)

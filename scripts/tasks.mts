@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { fileURLToPath } from 'node:url'
 import { compose, composeFiles, prepareCompose } from './compose.mts'
 import { startServices, stopServices } from './services.mts'
 import {
@@ -37,25 +36,20 @@ import type { Command, Registry, Task } from './runtime.mts'
 
 const actions = {
   START: {
-    flags: ['base', 'open', 'skip-compose', 'owner', 'editor'],
+    flags: ['base', 'open', 'skip-compose', 'editor'],
     name: true,
-    usage: 'Create an isolated task worktree and optionally set its owner',
+    usage: 'Create an isolated task worktree',
   },
   RESUME: {
     flags: ['open', 'skip-compose', 'with-compose', 'editor'],
     name: true,
     usage: 'Restore an existing task',
   },
-  LIST: { flags: [], usage: 'List tasks across projects with creation dates' },
+  LIST: { flags: [], usage: 'List tasks across projects' },
   STATUS: {
     flags: [],
-    name: 'optional',
-    usage: 'Show task status, resources, and overlapping files',
-  },
-  ASSIGN: {
-    flags: ['owner', 'clear'],
     name: true,
-    usage: 'Set or clear a task owner label',
+    usage: 'Show task status, resources, and overlapping files',
   },
   SYNC: {
     flags: ['fetch'],
@@ -69,21 +63,12 @@ const actions = {
     name: true,
     usage: 'Validate and merge the finished task into its base branch',
   },
-  CANCEL: {
-    flags: ['dry-run', 'discard'],
-    name: true,
-    usage: 'Remove a task worktree and keep its branch',
-  },
   PURGE: {
     flags: ['dry-run', 'merged'],
     name: 'optional',
     usage: 'Remove a task worktree, branch, services, data, and registry record',
   },
-  DOCTOR: { flags: [], usage: 'Diagnose tools, tasks, and old inactive worktrees for review' },
-  UPDATE: {
-    flags: ['apply'],
-    usage: 'Report or apply an approved Worktrunk installation or update',
-  },
+  DOCTOR: { flags: [], usage: 'Diagnose tools, project settings, and registered tasks' },
   CHECK: {
     flags: [],
     name: true,
@@ -106,7 +91,6 @@ type Action = keyof typeof actions
 const options = {
   json: { type: 'boolean' },
   base: { type: 'string' },
-  owner: { type: 'string' },
   open: { type: 'boolean' },
   'skip-compose': { type: 'boolean' },
   'with-compose': { type: 'boolean' },
@@ -114,12 +98,9 @@ const options = {
   fetch: { type: 'boolean' },
   message: { type: 'string' },
   all: { type: 'boolean' },
-  discard: { type: 'boolean' },
   'dry-run': { type: 'boolean' },
   editor: { type: 'string' },
   merged: { type: 'boolean' },
-  apply: { type: 'boolean' },
-  clear: { type: 'boolean' },
 } as const
 const cwd = process.cwd()
 const args = process.argv.slice(2)
@@ -130,7 +111,6 @@ const valueLabels: Record<string, string> = {
   base: 'branch',
   editor: 'profile',
   message: 'text',
-  owner: 'label',
 }
 
 function help() {
@@ -152,16 +132,6 @@ function requireName(name: string) {
   if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(name)) {
     throw Error('Use a task name with 1–48 lowercase letters, digits, or hyphens')
   }
-}
-
-function ownerLabel(value: string) {
-  const label = value.trim()
-  const hasControl = [...label].some(
-    character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
-  )
-  if (!label || label.length > 80 || hasControl)
-    throw Error('Owner labels must contain 1–80 printable characters')
-  return label
 }
 
 function baseRef(path: string, branch: string) {
@@ -188,12 +158,10 @@ function taskState(task: Task) {
     project: task.project,
     branch: task.branch,
     base: task.base,
-    ...(task.owner ? { owner: task.owner } : {}),
     path: task.path,
     data: task.dir,
     state: task.state,
     present: existsSync(task.path),
-    createdAt: task.createdAt ?? null,
     revision: task.finished,
     ports: task.ports,
     browserProfile: join(task.dir, 'browser'),
@@ -203,50 +171,6 @@ function taskState(task: Task) {
         ? { project: composeProjectName(task), ports: task.compose.ports }
         : undefined,
     error: task.error,
-  }
-}
-
-function handoffBlock(task: Task) {
-  return [
-    `Continue existing parallel task ${task.name}; do not create a nested task.`,
-    `Owner: ${task.owner ?? 'unassigned'}`,
-    `Worktree: ${task.path}`,
-    `Branch: ${task.branch}`,
-    `Check from the worktree: node "${fileURLToPath(import.meta.url)}" check ${task.name} --json`,
-  ].join('\n')
-}
-
-const staleTaskAgeDays = 30
-
-function ageInDays(createdAt: string | undefined, now = Date.now()) {
-  if (!createdAt) return null
-  const timestamp = Date.parse(createdAt)
-  if (!Number.isFinite(timestamp) || timestamp > now) return null
-  return Math.floor((now - timestamp) / 86_400_000)
-}
-
-function staleWorktreeReport(tasks: Task[]) {
-  const candidates = tasks.flatMap(task => {
-    const ageDays = ageInDays(task.createdAt)
-    if (ageDays === null || ageDays < staleTaskAgeDays || task.state === 'active') return []
-    return [
-      {
-        name: task.name,
-        owner: task.owner ?? null,
-        path: task.path,
-        branch: task.branch,
-        state: task.state,
-        present: existsSync(task.path),
-        createdAt: task.createdAt,
-        ageDays,
-      },
-    ]
-  })
-  return {
-    thresholdDays: staleTaskAgeDays,
-    policy:
-      'Non-active tasks at or above the age threshold are review candidates; nothing is removed automatically.',
-    candidates,
   }
 }
 
@@ -305,12 +229,6 @@ function overlaps(task: Task, registry: Registry) {
         return [{ task: other.name, error: String(error) }]
       }
     })
-}
-
-function ensureManaged(task: Task) {
-  if (task.state === 'canceling')
-    throw Error('Retry cancel to complete the interrupted cancellation')
-  verify(task)
 }
 
 async function stop(task: Task, action: 'stop' | 'down' = 'stop', purgeVolumes = false) {
@@ -482,7 +400,7 @@ async function start(task: Task, registry: Registry, save: () => void) {
 }
 
 async function activate(task: Task, registry: Registry, save: () => void, skipCompose?: boolean) {
-  if (task.state === 'merged' || task.state === 'canceling') {
+  if (task.state === 'merged') {
     throw Error(`Task ${task.name} is ${task.state}`)
   }
   const cfg = config(task.project)
@@ -770,9 +688,6 @@ async function main() {
   )
     throw Error(`Invalid arguments for ${raw}`)
   if (name) requireName(name)
-  const owner = values.owner === undefined ? undefined : ownerLabel(values.owner)
-  if (action === 'ASSIGN' && Boolean(values.clear) === (owner !== undefined))
-    throw Error('Use assign <name> --owner <label> or assign <name> --clear')
   if (values['skip-compose'] && values['with-compose'])
     throw Error('Choose either --skip-compose or --with-compose')
   if (action === 'PURGE' && ((values.merged && name) || (!values.merged && !name))) {
@@ -815,28 +730,20 @@ async function main() {
 
   const result = await locked(async (registry, save) => {
     if (action === 'LIST') return registry.tasks.map(taskState)
-    if (action === 'UPDATE' || action === 'DOCTOR') {
-      let tools = toolReport()
-      let requirements = coreRequirementChecks(tools)
+    if (action === 'DOCTOR') {
+      const tools = toolReport()
+      const requirements = coreRequirementChecks(tools)
       const missingOrOldWorktrunk = requirements.some(
         requirement => requirement.name === 'Worktrunk' && !requirement.satisfied,
       )
-      const worktrunkCommand =
-        missingOrOldWorktrunk || action === 'UPDATE'
-          ? worktrunkInstallCommand(cwd, Boolean(tools.worktrunk))
-          : undefined
-      if (worktrunkCommand && action === 'UPDATE' && values.apply) {
-        await execute(worktrunkCommand, cwd)
-        tools = toolReport()
-        requirements = coreRequirementChecks(tools)
-      }
+      const worktrunkCommand = missingOrOldWorktrunk
+        ? worktrunkInstallCommand(cwd, Boolean(tools.worktrunk))
+        : undefined
       const report = { home, tools, requirements, worktrunkCommand }
-      if (action !== 'DOCTOR') return report
       return {
         ...report,
         project: diagnoseProject(),
         tasks: await diagnose(registry),
-        staleWorktrees: staleWorktreeReport(registry.tasks),
       }
     }
     if (action === 'PURGE') {
@@ -873,14 +780,6 @@ async function main() {
         }
         return results
       }
-    }
-    if (action === 'STATUS' && !name) {
-      const current = repo(cwd)
-      const tasks = registry.tasks.filter(task => samePath(task.project, current.project))
-      const selected = tasks.find(task => samePath(task.path, current.path))
-      return selected
-        ? { ...taskState(selected), overlaps: overlaps(selected, registry) }
-        : tasks.map(taskState)
     }
     if (action === 'START') {
       const current = repo(cwd)
@@ -923,8 +822,6 @@ async function main() {
         branch,
         base,
         dir,
-        createdAt: new Date().toISOString(),
-        owner,
         ports: {},
         state: 'starting',
         skipCompose: values['skip-compose'],
@@ -954,18 +851,6 @@ async function main() {
       return task
     }
 
-    if (action === 'ASSIGN') {
-      const task = select(registry, name)
-      if (values.clear) delete task.owner
-      else if (owner) task.owner = owner
-      else throw Error('Use assign <name> --owner <label> or assign <name> --clear')
-      save()
-      return {
-        ...taskState(task),
-        ...(task.owner ? { handoff: handoffBlock(task) } : {}),
-      }
-    }
-
     const task = select(registry, name)
     if (action === 'STATUS') return { ...taskState(task), overlaps: overlaps(task, registry) }
     if (action === 'CHECK') {
@@ -979,53 +864,7 @@ async function main() {
         await activate(task, registry, save, skipCompose)
         return task
       }
-      if (action === 'CANCEL') {
-        if (values['dry-run']) {
-          if (!existsSync(task.path)) return { ...taskState(task), dryRun: true }
-          verify(task)
-          return {
-            ...taskState(task),
-            dryRun: true,
-            dirty: dirty(task.path),
-            discard: Boolean(values.discard),
-            ignored: git(
-              task.path,
-              'ls-files',
-              '--others',
-              '--ignored',
-              '--exclude-standard',
-              '--directory',
-              '-z',
-            )
-              .split('\0')
-              .filter(Boolean),
-          }
-        }
-        if (existsSync(task.path)) {
-          verify(task)
-          if (inside(task.path, cwd)) throw Error('Run cancel from the source worktree')
-          if (!values.discard) requireClean(task.path)
-          worktrunk(cwd)
-        }
-        task.state = 'canceling'
-        save()
-        await stop(task, 'down')
-        if (existsSync(task.path))
-          wt(
-            cwd,
-            'remove',
-            '--foreground',
-            '--no-hooks',
-            '--no-delete-branch',
-            ...(values.discard ? ['--force'] : []),
-            task.path,
-          )
-        registry.tasks.splice(registry.tasks.indexOf(task), 1)
-        save()
-        releasePorts(task.id)
-        return { ...taskState(task), state: 'canceled' }
-      }
-      ensureManaged(task)
+      verify(task)
       if (action === 'PAUSE') {
         await stop(task)
         if (task.state === 'active') task.state = 'paused'
@@ -1209,7 +1048,6 @@ async function main() {
       editor,
       editorProfile,
       editorError,
-      ...(task.owner ? { handoff: handoffBlock(task) } : {}),
     }
   }
   return result

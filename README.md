@@ -27,15 +27,13 @@ node "<skill directory>/scripts/tasks.mts" check redesign-dashboard
 
 `--editor <profile>` opens the task in the selected editor. Built-in profiles are `vscode`, `vscode-insiders`, `vscodium`, `cursor`, and `zed`. If the current editor is unknown or its launcher is unavailable, the agent asks before choosing another option.
 
-## Work and purge
+## Merge and purge
 
-Worktrees separate task files and branches. `check` verifies the active worktree and branch; it does not enforce filesystem permissions. Lifecycle commands and `run` use the caller's permissions, so review unfamiliar project installers, checks, and Compose files before running them.
+`check` verifies the active worktree and branch; it does not enforce filesystem permissions. Review unfamiliar project installer, check, and service commands before running them.
 
-- `pause <name>` stops services while keeping the worktree and task data.
-- `merge <name> [--dry-run]` integrates the finished task and keeps its worktree, branch, task data, Compose resources, port leases, and registry entry.
-- `purge <name-or-id> [--dry-run]` removes all resources for one task, including its worktree, branch, services and Compose volumes, task data, port leases, and registry entry. It discards unmerged or uncommitted task work. `purge --merged [--dry-run]` removes all merged tasks in the project. Run purge from the source worktree, after closing the task's editor window.
-- In chat, simply ask the agent to merge a task and purge it when you're ready. The agent previews each operation and reports what it removed.
-- `cancel <name>` removes an abandoned task worktree but keeps its branch and task data. Review ignored files before using `--discard` to remove uncommitted changes.
+`pause <name>` stops services and keeps task data. `merge <name>` integrates a finished revision and keeps task resources. `purge <name-or-id>` removes all task resources and discards unmerged or uncommitted task work. Run purge from the source worktree after closing the task's editor. `purge --merged` removes all merged tasks in the project.
+
+In chat, ask the agent to merge or purge a task. It previews removal and reports the result.
 
 ## Terminal commands
 
@@ -43,24 +41,21 @@ Run the skill CLI with `node "<skill directory>/scripts/tasks.mts"`. The command
 
 <!-- BEGIN GENERATED COMMAND TABLE -->
 
-| Command                                                                                           | Description                                                         |
-| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `start <name> [--base <branch>] [--open] [--skip-compose] [--owner <label>] [--editor <profile>]` | Create an isolated task worktree and optionally set its owner       |
-| `resume <name> [--open] [--skip-compose] [--with-compose] [--editor <profile>]`                   | Restore an existing task                                            |
-| `list`                                                                                            | List tasks across projects with creation dates                      |
-| `status [name]`                                                                                   | Show task status, resources, and overlapping files                  |
-| `assign <name> [--owner <label>] [--clear]`                                                       | Set or clear a task owner label                                     |
-| `sync <name> [--fetch]`                                                                           | Merge the local base or its fetched upstream into a task            |
-| `pause <name>`                                                                                    | Stop task services and keep its worktree                            |
-| `finish <name> [--message <text>] [--all]`                                                        | Validate and commit task changes                                    |
-| `merge <name> [--dry-run]`                                                                        | Validate and merge the finished task into its base branch           |
-| `cancel <name> [--dry-run] [--discard]`                                                           | Remove a task worktree and keep its branch                          |
-| `purge [name-or-id] [--dry-run] [--merged]`                                                       | Remove a task worktree, branch, services, data, and registry record |
-| `doctor`                                                                                          | Diagnose tools, tasks, and old inactive worktrees for review        |
-| `update [--apply]`                                                                                | Report or apply an approved Worktrunk installation or update        |
-| `check <name>`                                                                                    | Verify the current Git worktree and branch before editing           |
-| `run <name> -- <command> [args...]`                                                               | Run a command in the verified task with its environment             |
-| `browser <name> [--wait] -- <command> [args...]`                                                  | Launch a Chromium browser with a task-specific profile              |
+| Command                                                                         | Description                                                         |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `start <name> [--base <branch>] [--open] [--skip-compose] [--editor <profile>]` | Create an isolated task worktree                                    |
+| `resume <name> [--open] [--skip-compose] [--with-compose] [--editor <profile>]` | Restore an existing task                                            |
+| `list`                                                                          | List tasks across projects                                          |
+| `status <name>`                                                                 | Show task status, resources, and overlapping files                  |
+| `sync <name> [--fetch]`                                                         | Merge the local base or its fetched upstream into a task            |
+| `pause <name>`                                                                  | Stop task services and keep its worktree                            |
+| `finish <name> [--message <text>] [--all]`                                      | Validate and commit task changes                                    |
+| `merge <name> [--dry-run]`                                                      | Validate and merge the finished task into its base branch           |
+| `purge [name-or-id] [--dry-run] [--merged]`                                     | Remove a task worktree, branch, services, data, and registry record |
+| `doctor`                                                                        | Diagnose tools, project settings, and registered tasks              |
+| `check <name>`                                                                  | Verify the current Git worktree and branch before editing           |
+| `run <name> -- <command> [args...]`                                             | Run a command in the verified task with its environment             |
+| `browser <name> [--wait] -- <command> [args...]`                                | Launch a Chromium browser with a task-specific profile              |
 
 <!-- END GENERATED COMMAND TABLE -->
 
@@ -98,13 +93,13 @@ The runner detects common package installers and validation commands. `install` 
 
 To copy local ignored files such as `.env.local` into task worktrees, add a `.worktreeinclude` allowlist on the task's base branch, or set `step.copy-ignored.include` in Worktrunk config. Entries must be gitignored. The runner invokes Worktrunk `step copy-ignored --require-include` before dependency installation and service startup; no allowlist means nothing is copied, and existing task files are left untouched.
 
-Compose uses a task-specific snapshot, network, and volumes. Docker selects host ports when containers start. Fixed container names, external networks or volumes, and shared host namespaces cannot be isolated safely. Use `--skip-compose` for one task or set `"compose": false` to disable detection for a project. The runner accepts snapshots created in its current format; start a new task if an older snapshot cannot resume.
+Compose uses a task-specific snapshot, network, and volumes. Docker selects host ports when containers start. Fixed container names, external networks or volumes, and shared host namespaces cannot be isolated safely. Use `--skip-compose` for one task or set `"compose": false` to disable detection for a project.
 
 Task worktrees live at `<registry>/tasks/<task-id>/<task-name>` and use branch `task/<task-name>`. An existing branch causes a clear collision error; the runner does not add a suffix. Native managed services can use `dynamic`, `fixed`, or `proxy` port modes, for example `{"command":["node","server.mjs"],"port":"PORT","mode":"dynamic"}`. See [service setup](references/skills/parallel-workspace-service-setup/SKILL.md) for details.
 
 ## Companion skills
 
-Optional helpers for Worktrunk, Compose design, service setup, and project verification ship with the skill. See the [companion skill index](references/README.md).
+Optional guides for Worktrunk integration, service setup, and project verification ship with the skill. See the [companion skill index](references/README.md).
 
 ## Development
 
