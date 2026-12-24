@@ -27,7 +27,7 @@ Use the CLI from the project worktree. Keep its absolute skill path when switchi
 
 - `finish <name>` validates and records the task revision. Review and stage changes first; pass `--message` when committing.
 - `merge <name>` integrates a finished revision and keeps the task resources. Preview with `--dry-run` and review the diff before merging.
-- `purge <name-or-id>` removes the worktree, branch, services, volumes, task data, ports, and registry record. It discards unmerged or uncommitted work. Preview with `--dry-run`; ask the user to close the task editor first. `purge --merged` removes merged tasks in the current project.
+- `purge <name-or-id>` removes the worktree, branch, services, volumes, task data, ports, and registry record. It discards unmerged or uncommitted work, so run it only on an explicit user request. Preview with `--dry-run`; ask the user to close the task editor first. `purge --merged` removes merged tasks in the current project.
 - Use `doctor` for tool, project, and registry diagnostics. If a global tool needs installation or an upgrade, show the recommended command and let the user run it.
 
 Commands inherit the caller's permissions. Review unfamiliar project installer, check, and service commands before running them. For service details, read [service setup](../parallel-workspace-service-setup/SKILL.md).
